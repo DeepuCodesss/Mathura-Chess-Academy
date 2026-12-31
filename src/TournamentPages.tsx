@@ -75,6 +75,7 @@ function ageGroupFor(age: number, categories: Tournament['categories']) {
   for (const category of categories) {
     const rule = category.ageRules?.find(item => (item.minAge == null || age >= item.minAge) && (item.maxAge == null || age <= item.maxAge))
     if (rule) return { categoryName: category.name, ageGroup: rule.label }
+    if (category.ages.includes('Open')) return { categoryName: category.name, ageGroup: 'Open' }
   }
   return null
 }
@@ -223,6 +224,7 @@ function EventDetail({ event, players, refresh }: { event: Tournament; players: 
       <main className="order-first min-w-0">
         <p className="text-sm font-bold uppercase tracking-wide text-terracotta">{status(event)}{event.confirmedCount ? ` ? ${event.confirmedCount} players` : ''}</p>
         <h1 className="mt-2 font-display text-4xl font-bold tracking-tight md:text-6xl">{event.name}</h1>
+        {event.bannerUrl && <img src={event.bannerUrl} alt={`${event.name} banner`} className="mt-5 max-h-[26rem] w-full rounded border border-rule object-cover" />}
         <p className="mt-4 text-xl">{date(event.starts)}</p>
         <p className="mt-2 text-muted">{event.venue}{event.details?.city ? ` ? ${event.details.city}` : ''}{event.directionsUrl && <> ? <a className="font-semibold underline" href={event.directionsUrl} target="_blank" rel="noreferrer">Directions</a></>}</p>
         {event.occasion && <p className="mt-5 max-w-3xl leading-relaxed text-muted">{event.occasion}</p>}

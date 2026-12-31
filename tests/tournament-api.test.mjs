@@ -68,6 +68,10 @@ test('public reads, organiser access, stable links, and event lifecycle', async 
   assert.equal(fullExport.status, 200)
   assert.equal(fullExport.body.format, 'mathura-tournament-export')
   assert.equal(fullExport.body.event.slug, 'january-practice')
+  const copy = await call('/api/organiser/events/1/duplicate', { method: 'POST', cookie: organiserCookie, body: { slug: 'january-practice-copy' } })
+  assert.equal(copy.status, 201)
+  assert.equal(copy.body.event.registrationMode, 'native')
+  assert.equal(copy.body.event.bannerUrl, undefined)
   assert.ok(Array.isArray(fullExport.body.standings))
   assert.ok(Array.isArray(fullExport.body.pairings))
 
@@ -285,6 +289,15 @@ test('paid native registrations inherit the academy default QR and can restore i
   assert.equal(registration.body.payment.qrUrl, '/default-payment-qr.png')
   assert.equal(registration.body.status, 'reserved')
   assert.equal(registration.body.eligibilityReview, true)
+
+  const bannerPng = await QRCode.toBuffer('synthetic tournament banner', { type: 'png' })
+  const banner = await call(`/api/organiser/events/${created.body.event.id}/uploads/banner`, { method: 'POST', cookie: organiserCookie, body: { dataBase64: bannerPng.toString('base64'), fileName: 'banner.png' } })
+  assert.equal(banner.status, 201, JSON.stringify(banner.body))
+  const bannerEvent = (await call('/api/events/academy-default-qr')).body.event
+  assert.equal(bannerEvent.bannerUrl, banner.body.bannerUrl)
+  const publicBanner = await fetch(`${baseUrl}${banner.body.bannerUrl}`)
+  assert.equal(publicBanner.status, 200)
+  assert.equal(publicBanner.headers.get('content-type'), 'image/png')
 
   const customPayload = 'upi://pay?pa=mathura@icici&pn=Mathura%20Chess%20Academy'
   const customQr = await QRCode.toBuffer(customPayload, { type: 'png' })

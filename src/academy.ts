@@ -49,6 +49,7 @@ export type Tournament = {
   registrationUrl?: string
   contact?: string
   brochureUrl?: string
+  bannerUrl?: string
   resultsAUrl?: string
   resultsBUrl?: string
   registrationMode?: 'native' | 'external' | 'enquiry' | 'closed'

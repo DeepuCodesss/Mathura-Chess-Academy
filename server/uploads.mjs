@@ -64,7 +64,7 @@ function storageDirectory(root) {
 
 export function saveUpload(root, db, kind, buffer, options = {}) {
   let detected
-  if (kind === 'brochure') detected = inspectPdf(buffer)
+  if (kind === 'brochure') detected = options.image ? inspectImage(buffer) : inspectPdf(buffer)
   else if (kind === 'payment-qr') detected = inspectUpiQr(buffer)
   else if (kind === 'payment-proof') detected = inspectImage(buffer)
   else throw new Error('This upload type is not supported.')

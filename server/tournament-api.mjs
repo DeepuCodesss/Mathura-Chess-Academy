@@ -35,11 +35,11 @@ function openDatabase(root) {
       }
     }
     const seedEvents = JSON.parse(readFileSync(path.join(root, 'src/events.json'), 'utf8'))
-    const insert = db.prepare(`INSERT OR IGNORE INTO tournaments(slug,name,occasion,starts,venue,directions_url,registration_deadline,categories_json,fee,status,registration_url,contact,brochure_url,results_a_url,results_b_url,registration_mode,eligibility_cutoff,created_at,updated_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    const insert = db.prepare(`INSERT OR IGNORE INTO tournaments(slug,name,occasion,starts,venue,directions_url,registration_deadline,categories_json,fee,status,registration_url,contact,brochure_url,banner_url,results_a_url,results_b_url,registration_mode,eligibility_cutoff,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     const now = new Date().toISOString()
     for (const event of seedEvents) {
-      insert.run(event.slug,event.name,event.occasion || '',event.starts,event.venue || '',event.directionsUrl || '',event.registrationDeadline || '',JSON.stringify(event.categories),event.fee,event.status,event.registrationUrl || '',event.contact || '',event.brochureUrl || '',event.resultsAUrl || '',event.resultsBUrl || '',event.registrationMode || 'enquiry',event.eligibilityCutoff || '',now,now)
+      insert.run(event.slug,event.name,event.occasion || '',event.starts,event.venue || '',event.directionsUrl || '',event.registrationDeadline || '',JSON.stringify(event.categories),event.fee,event.status,event.registrationUrl || '',event.contact || '',event.brochureUrl || '',event.bannerUrl || '',event.resultsAUrl || '',event.resultsBUrl || '',event.registrationMode || 'enquiry',event.eligibilityCutoff || '',now,now)
     }
     return db
   }
@@ -63,11 +63,11 @@ function openDatabase(root) {
     }
   }
   const seedEvents = JSON.parse(readFileSync(path.join(root, 'src/events.json'), 'utf8'))
-  const insert = db.prepare(`INSERT OR IGNORE INTO tournaments(slug,name,occasion,starts,venue,directions_url,registration_deadline,categories_json,fee,status,registration_url,contact,brochure_url,results_a_url,results_b_url,registration_mode,eligibility_cutoff,created_at,updated_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+  const insert = db.prepare(`INSERT OR IGNORE INTO tournaments(slug,name,occasion,starts,venue,directions_url,registration_deadline,categories_json,fee,status,registration_url,contact,brochure_url,banner_url,results_a_url,results_b_url,registration_mode,eligibility_cutoff,created_at,updated_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
   const now = new Date().toISOString()
   for (const event of seedEvents) {
-    insert.run(event.slug,event.name,event.occasion || '',event.starts,event.venue || '',event.directionsUrl || '',event.registrationDeadline || '',JSON.stringify(event.categories),event.fee,event.status,event.registrationUrl || '',event.contact || '',event.brochureUrl || '',event.resultsAUrl || '',event.resultsBUrl || '',event.registrationMode || 'enquiry',event.eligibilityCutoff || '',now,now)
+    insert.run(event.slug,event.name,event.occasion || '',event.starts,event.venue || '',event.directionsUrl || '',event.registrationDeadline || '',JSON.stringify(event.categories),event.fee,event.status,event.registrationUrl || '',event.contact || '',event.brochureUrl || '',event.bannerUrl || '',event.resultsAUrl || '',event.resultsBUrl || '',event.registrationMode || 'enquiry',event.eligibilityCutoff || '',now,now)
   }
   return db
 }
@@ -94,7 +94,7 @@ function fromRow(row) {
     venue: row.venue || undefined, directionsUrl: row.directions_url || undefined,
     registrationDeadline: row.registration_deadline || undefined, categories: JSON.parse(row.categories_json),
     fee: row.fee, status: row.status, registrationUrl: row.registration_url || undefined,
-    contact: row.contact || undefined, brochureUrl: row.brochure_url || undefined,
+    contact: row.contact || undefined, brochureUrl: row.brochure_url || undefined, bannerUrl: row.banner_url || undefined,
     resultsAUrl: row.results_a_url || undefined, resultsBUrl: row.results_b_url || undefined,
     registrationMode: row.registration_mode || 'enquiry', details, payment, results,
     eligibilityCutoff: row.eligibility_cutoff || '', capacity: row.capacity ?? null,
@@ -166,7 +166,7 @@ function publicEvent(db, row) {
     id: event.id, slug: event.slug, name: event.name, occasion: event.occasion, starts: event.starts,
     venue: event.venue, directionsUrl: event.directionsUrl, registrationDeadline: event.registrationDeadline,
     categories: event.categories, fee: event.fee, status: event.status, contact: event.contact,
-    brochureUrl: event.brochureUrl, registrationMode: registrationOpen ? event.registrationMode : event.status === 'cancelled' || event.status === 'closed' ? 'closed' : event.registrationMode,
+    brochureUrl: event.brochureUrl, bannerUrl: event.bannerUrl, registrationMode: registrationOpen ? event.registrationMode : event.status === 'cancelled' || event.status === 'closed' ? 'closed' : event.registrationMode,
     registrationUrl: event.registrationMode === 'external' && registrationOpen ? event.registrationUrl : undefined,
     resultsAUrl: event.resultsAUrl, resultsBUrl: event.resultsBUrl,
     details: event.details, results: event.results, eligibilityCutoff: event.eligibilityCutoff, capacity: event.capacity,
@@ -246,7 +246,7 @@ function normalize(input) {
     slug, name, starts, occasion: String(input.occasion || '').trim().slice(0, 500), venue: String(input.venue || '').trim().slice(0, 250),
     directionsUrl: validUrl(String(input.directionsUrl || '').trim(), 'Directions link'), registrationDeadline: deadline,
     categories, fee, status: input.status, registrationUrl: validUrl(String(input.registrationUrl || '').trim(), 'Registration link'),
-    contact: String(input.contact || '').trim().slice(0, 150), brochureUrl: brochureUrl(input.brochureUrl),
+    contact: String(input.contact || '').trim().slice(0, 150), brochureUrl: brochureUrl(input.brochureUrl), bannerUrl: brochureUrl(input.bannerUrl),
     resultsAUrl: validUrl(String(input.resultsAUrl || '').trim(), 'Category A results link'),
     resultsBUrl: validUrl(String(input.resultsBUrl || '').trim(), 'Category B results link'),
     registrationMode, details, payment, results, eligibilityCutoff, capacity,
@@ -685,7 +685,7 @@ export function tournamentApi(root) {
         if (brochureMatch) {
           const found = readUpload(root, database(), brochureMatch[1], 'brochure')
           if (!found) return json(res, 404, { error: 'Brochure unavailable.' })
-          return sendUpload(res, found.buffer, found.upload.mime_type, 'tournament-brochure.pdf')
+          return sendUpload(res, found.buffer, found.upload.mime_type, 'tournament-upload')
         }
         const qrMatch = method === 'GET' && /^\/api\/events\/([a-z0-9-]+)\/payment-qr$/.exec(url.pathname)
         if (qrMatch) {
@@ -1047,28 +1047,31 @@ export function tournamentApi(root) {
           let slug = baseSlug, suffix = 2
           while (database().prepare('SELECT 1 FROM tournaments WHERE slug=?').get(slug)) slug = `${baseSlug}-${suffix++}`
           const now = isoNow()
-          const inserted = database().prepare(`INSERT INTO tournaments(slug,name,occasion,starts,venue,directions_url,registration_deadline,categories_json,fee,status,registration_url,contact,brochure_url,results_a_url,results_b_url,registration_mode,details_json,payment_json,results_json,eligibility_cutoff,capacity,created_at,updated_at)
-            VALUES(?,?,?,?,?,?,?,?,?,'draft','','',?,?,?,?,?,'enquiry','{}','{}','{}','',?,?,?)`).run(slug,`${event.name} · draft copy`.slice(0,140),event.occasion,event.starts,event.venue||'',event.directionsUrl||'',event.registrationDeadline||'',JSON.stringify(event.categories),event.fee,event.brochureUrl||'',event.resultsAUrl||'',event.resultsBUrl||'',JSON.stringify(event.details),event.capacity,now,now)
+          const inserted = database().prepare(`INSERT INTO tournaments(slug,name,occasion,starts,venue,directions_url,registration_deadline,categories_json,fee,status,registration_url,contact,brochure_url,banner_url,results_a_url,results_b_url,registration_mode,details_json,payment_json,results_json,eligibility_cutoff,capacity,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,'draft','','',?,?,?,?,'native',?,'{}','{}','',?,?,?)`).run(slug,`${event.name} · draft copy`.slice(0,140),event.occasion,event.starts,event.venue||'',event.directionsUrl||'',event.registrationDeadline||'',JSON.stringify(event.categories),event.fee,event.brochureUrl||'',event.bannerUrl||'',event.resultsAUrl||'',event.resultsBUrl||'',JSON.stringify(event.details),event.capacity,now,now)
           audit(database(),actor,'tournament-duplicated','tournament',inserted.lastInsertRowid,'Created as a draft with no registrations, payments, results sources or active payment details',{sourceEventId:event.id},{slug})
           return json(res,201,{event:fromRow(getEvent(database(),Number(inserted.lastInsertRowid)))})
         }
-        const eventUpload = /^\/api\/organiser\/events\/(\d+)\/uploads\/(brochure|payment-qr)$/.exec(url.pathname)
+        const eventUpload = /^\/api\/organiser\/events\/(\d+)\/uploads\/(brochure|banner|payment-qr)$/.exec(url.pathname)
         if (eventUpload && method === 'POST') {
           const eventId = Number(eventUpload[1])
           const row = getEvent(database(),eventId)
           if (!row) return json(res,404,{error:'Event not found.'})
           const kind = eventUpload[2]
           const body = await readBody(21*1024*1024)
-          const file = decodeBase64(body.dataBase64,kind==='brochure'?15*1024*1024:6*1024*1024,kind==='brochure'?'Brochure PDF':'Payment QR')
-          const saved = saveUpload(root,database(),kind,file,{tournamentId:eventId})
+          const banner = kind === 'banner'
+          const file = decodeBase64(body.dataBase64,kind==='brochure'?15*1024*1024:6*1024*1024,banner?'Tournament banner':kind==='brochure'?'Brochure PDF':'Payment QR')
+          const saved = saveUpload(root,database(),banner?'brochure':kind,file,{tournamentId:eventId,image:banner})
           const event = fromRow(row)
-          if (kind === 'brochure') {
-            const oldKey = /\/api\/public\/files\/(up_[A-Za-z0-9_-]+)/.exec(event.brochureUrl||'')?.[1]
-            const brochureUrl = `/api/public/files/${saved.uploadKey}`
-            database().prepare('UPDATE tournaments SET brochure_url=?,updated_at=? WHERE id=?').run(brochureUrl,isoNow(),eventId)
+          if (kind === 'brochure' || banner) {
+            const column = banner ? 'banner_url' : 'brochure_url'
+            const previousUrl = banner ? event.bannerUrl : event.brochureUrl
+            const oldKey = /\/api\/public\/files\/(up_[A-Za-z0-9_-]+)/.exec(previousUrl||'')?.[1]
+            const fileUrl = `/api/public/files/${saved.uploadKey}`
+            database().prepare(`UPDATE tournaments SET ${column}=?,updated_at=? WHERE id=?`).run(fileUrl,isoNow(),eventId)
             if (oldKey) removeUpload(root,database(),oldKey)
-            audit(database(),actor,'brochure-uploaded','tournament',eventId,'',{brochureUrl:event.brochureUrl},{brochureUrl})
-            return json(res,201,{uploadKey:saved.uploadKey,brochureUrl,mimeType:saved.detected.mimeType,byteSize:file.length})
+            audit(database(),actor,`${kind}-uploaded`,'tournament',eventId,'',{url:previousUrl},{url:fileUrl})
+            return json(res,201,{uploadKey:saved.uploadKey,[banner?'bannerUrl':'brochureUrl']:fileUrl,mimeType:saved.detected.mimeType,byteSize:file.length})
           }
           const payment = {...event.payment,qrMode:'custom',qrUploadKey:saved.uploadKey,qrPayload:saved.detected.payload,payeeName:String(body.payeeName||saved.detected.payeeName).trim(),upiId:String(body.upiId||saved.detected.upiId).trim()}
           const oldQr = event.payment.qrUploadKey
@@ -1077,15 +1080,17 @@ export function tournamentApi(root) {
           audit(database(),actor,'payment-qr-uploaded','tournament',eventId,'',{qrUploadKey:oldQr||''},{qrUploadKey:saved.uploadKey,payeeName:payment.payeeName,upiId:payment.upiId,fixedAmount:saved.detected.amount})
           return json(res,201,{uploadKey:saved.uploadKey,mimeType:saved.detected.mimeType,byteSize:file.length,decoded:{payeeName:saved.detected.payeeName,upiId:saved.detected.upiId,amount:saved.detected.amount,currency:saved.detected.currency},matchesConfiguredPayee:payment.payeeName.toLowerCase()===saved.detected.payeeName.toLowerCase(),matchesConfiguredUpi:payment.upiId.toLowerCase()===saved.detected.upiId.toLowerCase()})
         }
-        const deleteUploadRoute = /^\/api\/organiser\/events\/(\d+)\/uploads\/(brochure|payment-qr)$/.exec(url.pathname)
+        const deleteUploadRoute = /^\/api\/organiser\/events\/(\d+)\/uploads\/(brochure|banner|payment-qr)$/.exec(url.pathname)
         if (deleteUploadRoute && method === 'DELETE') {
           const eventId = Number(deleteUploadRoute[1])
           const row = getEvent(database(),eventId)
           if (!row) return json(res,404,{error:'Event not found.'})
           const event = fromRow(row)
-          if (deleteUploadRoute[2] === 'brochure') {
-            const oldKey = /\/api\/public\/files\/(up_[A-Za-z0-9_-]+)/.exec(event.brochureUrl||'')?.[1]
-            database().prepare("UPDATE tournaments SET brochure_url='',updated_at=? WHERE id=?").run(isoNow(),eventId)
+          if (deleteUploadRoute[2] === 'brochure' || deleteUploadRoute[2] === 'banner') {
+            const banner = deleteUploadRoute[2] === 'banner'
+            const column = banner ? 'banner_url' : 'brochure_url'
+            const oldKey = /\/api\/public\/files\/(up_[A-Za-z0-9_-]+)/.exec((banner ? event.bannerUrl : event.brochureUrl)||'')?.[1]
+            database().prepare(`UPDATE tournaments SET ${column}='',updated_at=? WHERE id=?`).run(isoNow(),eventId)
             if (oldKey) removeUpload(root,database(),oldKey)
           } else {
             const oldKey = event.payment.qrUploadKey
@@ -1124,8 +1129,8 @@ export function tournamentApi(root) {
         if (method === 'POST' && url.pathname === '/api/organiser/events') {
           const input = normalize(await readBody())
           const now = new Date().toISOString()
-          const result = database().prepare(`INSERT INTO tournaments(slug,name,occasion,starts,venue,directions_url,registration_deadline,categories_json,fee,status,registration_url,contact,brochure_url,results_a_url,results_b_url,registration_mode,details_json,payment_json,results_json,eligibility_cutoff,capacity,created_at,updated_at)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(input.slug,input.name,input.occasion,input.starts,input.venue,input.directionsUrl,input.registrationDeadline,JSON.stringify(input.categories),input.fee,input.status,input.registrationUrl,input.contact,input.brochureUrl,input.resultsAUrl,input.resultsBUrl,input.registrationMode,JSON.stringify(input.details),JSON.stringify(input.payment),JSON.stringify(input.results),input.eligibilityCutoff,input.capacity,now,now)
+        const result = database().prepare(`INSERT INTO tournaments(slug,name,occasion,starts,venue,directions_url,registration_deadline,categories_json,fee,status,registration_url,contact,brochure_url,banner_url,results_a_url,results_b_url,registration_mode,details_json,payment_json,results_json,eligibility_cutoff,capacity,created_at,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(input.slug,input.name,input.occasion,input.starts,input.venue,input.directionsUrl,input.registrationDeadline,JSON.stringify(input.categories),input.fee,input.status,input.registrationUrl,input.contact,input.brochureUrl,input.bannerUrl,input.resultsAUrl,input.resultsBUrl,input.registrationMode,JSON.stringify(input.details),JSON.stringify(input.payment),JSON.stringify(input.results),input.eligibilityCutoff,input.capacity,now,now)
           return json(res, 201, { event: fromRow(getEvent(database(), Number(result.lastInsertRowid))) })
         }
         const match = /^\/api\/organiser\/events\/(\d+)(?:\/(publish|open|close|cancel|archive))?$/.exec(url.pathname)
@@ -1153,8 +1158,8 @@ export function tournamentApi(root) {
         if (method === 'PUT' && !match[2]) {
           const input = normalize(await readBody())
           const before = fromRow(current)
-          database().prepare(`UPDATE tournaments SET name=?,occasion=?,starts=?,venue=?,directions_url=?,registration_deadline=?,categories_json=?,fee=?,status=?,registration_url=?,contact=?,brochure_url=?,results_a_url=?,results_b_url=?,registration_mode=?,details_json=?,payment_json=?,results_json=?,eligibility_cutoff=?,capacity=?,updated_at=? WHERE id=?`)
-            .run(input.name,input.occasion,input.starts,input.venue,input.directionsUrl,input.registrationDeadline,JSON.stringify(input.categories),input.fee,input.status,input.registrationUrl,input.contact,input.brochureUrl,input.resultsAUrl,input.resultsBUrl,input.registrationMode,JSON.stringify(input.details),JSON.stringify(input.payment),JSON.stringify(input.results),input.eligibilityCutoff,input.capacity,new Date().toISOString(),id)
+          database().prepare(`UPDATE tournaments SET name=?,occasion=?,starts=?,venue=?,directions_url=?,registration_deadline=?,categories_json=?,fee=?,status=?,registration_url=?,contact=?,brochure_url=?,banner_url=?,results_a_url=?,results_b_url=?,registration_mode=?,details_json=?,payment_json=?,results_json=?,eligibility_cutoff=?,capacity=?,updated_at=? WHERE id=?`)
+            .run(input.name,input.occasion,input.starts,input.venue,input.directionsUrl,input.registrationDeadline,JSON.stringify(input.categories),input.fee,input.status,input.registrationUrl,input.contact,input.brochureUrl,input.bannerUrl,input.resultsAUrl,input.resultsBUrl,input.registrationMode,JSON.stringify(input.details),JSON.stringify(input.payment),JSON.stringify(input.results),input.eligibilityCutoff,input.capacity,new Date().toISOString(),id)
           audit(database(), 'organiser', 'tournament-updated', 'tournament', id, '', { name: before.name, fee: before.fee, status: before.status, registrationMode: before.registrationMode }, { name: input.name, fee: input.fee, status: input.status, registrationMode: input.registrationMode })
           return json(res, 200, { event: fromRow(getEvent(database(), id)) })
         }
