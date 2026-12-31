@@ -154,6 +154,7 @@ function publicEvent(db, row) {
     categories: event.categories, fee: event.fee, status: event.status, contact: event.contact,
     brochureUrl: event.brochureUrl, registrationMode: registrationOpen ? event.registrationMode : event.status === 'cancelled' || event.status === 'closed' ? 'closed' : event.registrationMode,
     registrationUrl: event.registrationMode === 'external' && registrationOpen ? event.registrationUrl : undefined,
+    resultsAUrl: event.resultsAUrl, resultsBUrl: event.resultsBUrl,
     details: event.details, results: event.results, eligibilityCutoff: event.eligibilityCutoff, capacity: event.capacity,
     phase, confirmedCount: confirmedLocal + confirmedImported, spotsRemaining: event.capacity == null ? null : Math.max(0, event.capacity - activeCount(db, row.id)), registrationOpen, payment,
   }
