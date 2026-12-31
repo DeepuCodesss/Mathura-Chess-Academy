@@ -20,6 +20,7 @@ export type Coach = {
   width: number
   height: number
   shortBio: string
+  shortBioEmphasis: string
   bio: string
   fideId: string
   fideUrl: string
@@ -61,9 +62,10 @@ const arjunResults: CoachResult[] = [
 
 export const coachProfiles: Coach[] = [
   {
-    slug: 'shiva-gautam', name: 'Shiva Gautam', role: 'Chess coach', credential: 'AICF Senior National Arbiter',
-    photo: '/academy/02-Shiva-portrait.jpg', width: 1102, height: 1427,
-    shortBio: 'Helps students recognise tactics, plan their next move and learn from their games.',
+    slug: 'shiva-gautam', name: 'Shiva Gautam', role: 'Chess Coach & AICF Senior National Arbiter', credential: 'AICF Senior National Arbiter',
+    photo: '/academy/optimized/02-Shiva-portrait.webp', width: 1102, height: 1427,
+    shortBio: 'Winner of the 2026 Medha Manthan All India Below 1700 Rapid Chess Championship, with an undefeated score of 7.5/8.',
+    shortBioEmphasis: 'undefeated score of 7.5/8',
     bio: 'Shiva teaches in Hindi and English. He helps students recognise tactics, plan their next move and learn from games they’ve played. His lessons cover openings, middlegame strategy, endgames and tournament preparation.',
     fideId: '25174304', fideUrl: 'https://ratings.fide.com/profile/25174304',
     ratings: { month: 'December 2026', standard: 1766, rapid: 1798, blitz: 1738 },
@@ -78,10 +80,11 @@ export const coachProfiles: Coach[] = [
     coachingExperience: { years: 4, reported: 'December 2026', url: 'https://in.linkedin.com/in/shiva-gautam-00a031289' },
   },
   {
-    slug: 'arjun-arora', name: 'Arjun Arora', role: 'Coach & admissions', credential: 'Tournament organiser',
-    photo: '/academy/03-Arjun-portrait.jpg', width: 1136, height: 1385,
-    shortBio: 'Coaches at the academy and helps families choose a batch and arrange a visit.',
-    bio: 'Arjun coaches at Mathura Chess Academy and helps families choose a batch and arrange a visit. He also helps run local chess tournaments, from registration to technical coordination.',
+    slug: 'arjun-arora', name: 'Arjun Arora', role: 'Chess Coach & Tournament Organiser', credential: 'Tournament organiser',
+    photo: '/academy/optimized/03-Arjun-portrait.webp', width: 1136, height: 1385,
+    shortBio: 'FIDE-rated chess player who finished unbeaten among the top six of 104 players at the 2025 OSHO Ujhani Open.',
+    shortBioEmphasis: 'unbeaten among the top six of 104 players',
+    bio: 'Arjun coaches at Mathura Chess Academy and helps run local chess tournaments, from registration to technical coordination.',
     fideId: '531092837', fideUrl: 'https://ratings.fide.com/profile/531092837',
     ratings: { month: 'December 2026', standard: 1501, rapid: 1468, blitz: 1571 },
     peaks: { through: 'December 2026', standard: 1565, rapid: 1571, blitz: 1571 },

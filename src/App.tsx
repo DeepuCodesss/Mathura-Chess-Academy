@@ -24,6 +24,10 @@ const lightOutline = `${button} border border-paper/45 text-paper hover:bg-white
 const boardBefore = '04-Lesson-before.svg'
 const boardAfter = '05-Lesson-after.svg'
 const arjun = coachProfiles.find(coach => coach.slug === 'arjun-arora')!
+const optimizedPhotos: Record<string, string> = {
+  'academy-mark.png': '/academy/optimized/academy-mark.webp',
+  '01-Shiva-at-the-board.jpg': '/academy/optimized/01-Shiva-at-the-board.webp',
+}
 const boardAlt = 'White to move, with White at the bottom. White king e1, white rooks a1 and b7, black king g8.'
 const answerAlt = 'After Ra8#, with White at the bottom. White king e1, white rooks a8 and b7, black king g8. Checkmate.'
 
@@ -40,7 +44,7 @@ function Icon({ name, size = 20 }: { name: keyof typeof icons; size?: number }) 
 
 function Wordmark({ footer = false }: { footer?: boolean }) {
   return <a href="/" aria-label={`${academy} home`} className={`inline-flex min-h-11 w-fit shrink-0 items-center gap-2.5 leading-none max-[374px]:gap-1 ${footer ? 'mr-auto' : ''}`}>
-    <img src="/academy/academy-mark.png" alt="" width={256} height={256} className={`shrink-0 rounded-full object-contain ${footer ? 'size-10' : 'size-[38px] max-[374px]:size-[27px] md:size-[52px]'}`} onError={e => { e.currentTarget.hidden = true }} />
+    <img src="/academy/optimized/academy-mark.webp" alt="" width={256} height={256} decoding="async" className={`shrink-0 rounded-full object-contain ${footer ? 'size-10' : 'size-[38px] max-[374px]:size-[27px] md:size-[52px]'}`} onError={e => { e.currentTarget.hidden = true }} />
     <span className="flex flex-col gap-0.5">
       <strong className="font-display text-lg font-bold tracking-[-.035em] lg:text-[24px]">Mathura</strong>
       <span className="text-sm font-semibold tracking-[-.035em] max-[374px]:tracking-[-.06em]">Chess Academy</span>
@@ -52,7 +56,7 @@ function Photo({ file, alt, width, height, className, eager = false }: { file: s
   const [failed, setFailed] = useState(false)
   return failed
     ? <div className={`${className} grid place-items-center overflow-hidden bg-mist text-center text-evergreen`} role={alt ? 'img' : undefined} aria-label={alt || undefined}>{alt}</div>
-    : <img src={`/academy/${file}`} alt={alt} width={width} height={height} loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : undefined} onError={() => setFailed(true)} className={className} />
+    : <img src={optimizedPhotos[file] ?? `/academy/${file}`} alt={alt} width={width} height={height} loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : undefined} decoding="async" onError={() => setFailed(true)} className={className} />
 }
 
 function CopyControl({ value, label, kind }: { value: string; label: string; kind: string }) {
@@ -165,7 +169,7 @@ function CoachesSummary({ headingId = 'home-coaches' }: { headingId?: string }) 
     </div>
     <div className="grid gap-4 sm:grid-cols-2 sm:gap-6">
       {coachProfiles.map(coach => <a key={coach.slug} href={`/coaches/${coach.slug}`} aria-label={`View ${coach.name}’s achievements`} className="group flex min-h-24 min-w-0 items-center gap-4 border-t border-rule py-3 no-underline transition-colors duration-200 hover:bg-surface/70 focus-visible:bg-surface/70 sm:px-2">
-        <span className="coach-portrait-frame aspect-[.86] w-[68px] shrink-0 overflow-hidden sm:w-[76px]"><img src={coach.photo} alt="" width={coach.width} height={coach.height} loading="lazy" className="h-full w-full object-cover object-top" /></span>
+        <span className="coach-portrait-frame aspect-[.86] w-[68px] shrink-0 overflow-hidden sm:w-[76px]"><img src={coach.photo} alt="" width={coach.width} height={coach.height} loading="eager" decoding="async" className="h-full w-full object-cover object-top" /></span>
         <span className="min-w-0"><span className="block font-display text-xl font-bold tracking-tight">{coach.name}</span><span className="mt-0.5 block text-note text-muted">{coach.role}</span><span className="mt-1 block text-sm font-bold text-terracotta">View achievements →</span></span>
       </a>)}
     </div>
@@ -189,7 +193,7 @@ function Home({ onNavigate, now, onRegister, events }: EventProps & { events: To
   return <>
     <section aria-labelledby="home-hero" className="relative isolate flex flex-col overflow-hidden bg-night text-paper">
       <div aria-hidden="true" className="pointer-events-none relative order-last h-[min(78vw,475px)] lg:absolute lg:inset-0 lg:-z-10 lg:h-auto">
-        <img src="/academy/Mathura-Sunset-Hero.png" alt="" width={1923} height={818} fetchPriority="high" className="h-full w-full object-cover object-right" onError={e => { e.currentTarget.hidden = true }} />
+        <img src="/academy/optimized/Mathura-Sunset-Hero-1280.webp" srcSet="/academy/optimized/Mathura-Sunset-Hero-640.webp 640w, /academy/optimized/Mathura-Sunset-Hero-960.webp 960w, /academy/optimized/Mathura-Sunset-Hero-1280.webp 1280w, /academy/optimized/Mathura-Sunset-Hero-1923.webp 1923w" sizes="100vw" alt="" width={1923} height={818} fetchPriority="high" loading="eager" decoding="async" className="h-full w-full object-cover object-right" onError={e => { e.currentTarget.hidden = true }} />
         <div className="absolute inset-x-0 top-0 h-12 bg-linear-to-b from-night to-transparent lg:inset-y-0 lg:right-auto lg:h-auto lg:w-[64%] lg:bg-linear-to-r lg:from-night/75 lg:via-night/35" />
       </div>
       <div className={`${wrap} flex items-center pt-6 pb-2 lg:min-h-[clamp(540px,43.5vw,740px)] lg:pt-[clamp(48px,5.5vw,108px)] lg:pb-10`}>
@@ -370,7 +374,7 @@ function Coaches() { return <CoachOverview /> }
 function ContactProfile({ larger = false }: { larger?: boolean }) {
   return <div className={`flex items-start gap-4 md:gap-6 ${larger ? 'md:items-center' : 'items-center'}`}>
     <a href="/coaches/arjun-arora" aria-label="View Arjun Arora’s achievements" className="coach-portrait-frame block aspect-[.8] w-[97px] shrink-0 overflow-hidden rounded-sm transition-shadow duration-200 hover:shadow-md md:w-[110px]">
-      <img src={arjun.photo} alt="" width={arjun.width} height={arjun.height} loading="lazy" className="h-full w-full object-cover object-top" />
+      <img src={arjun.photo} alt="" width={arjun.width} height={arjun.height} loading="eager" decoding="async" className="h-full w-full object-cover object-top" />
     </a>
     <div className="min-w-0"><a href="/coaches/arjun-arora" className="block min-h-11 w-fit no-underline hover:text-terracotta"><h2 className={subhead}>{arjun.name}</h2><p className="mt-1 text-note">{arjun.role}</p><span className="text-sm font-bold text-terracotta">View achievements →</span></a>{larger && <a href={tel} className={`${link} whitespace-nowrap tabular-nums`}>{phone}</a>}</div>
   </div>

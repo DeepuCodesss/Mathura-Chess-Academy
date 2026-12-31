@@ -143,7 +143,7 @@ function Registration({ event, refresh }: { event: Tournament; refresh: () => vo
 
   if (entry) return <section className="rounded border border-rule bg-white p-5 md:p-7">
     <h2 className="font-display text-2xl font-bold">Entry received</h2>
-    <p className="mt-2">Reference <strong>{entry.reference}</strong> ? {entry.statusLabel}</p>
+    <p className="mt-2">Reference <strong>{entry.reference}</strong> · {entry.statusLabel}</p>
     <p className="mt-2 text-muted">Keep this private status link to check your entry or correct payment details.</p>
     <a className="mt-3 inline-block font-semibold underline" href={`/registration-status/${entry.statusToken}`}>Open private entry status</a>
     {entry.eligibilityReview && <p className="mt-4 rounded bg-surface p-3">The organiser will review the age group and date of birth with your entry. You can complete payment now; the entry is not confirmed until the organiser approves it.</p>}
@@ -165,8 +165,8 @@ function Registration({ event, refresh }: { event: Tournament; refresh: () => vo
   if (step === 'review') return <section className="rounded border border-rule bg-white p-5 md:p-7">
     <h2 className="font-display text-2xl font-bold">Review your entry</h2>
     <p className="mt-1 text-muted">Check the details and fee before submitting. Use Edit to return to the form.</p>
-    <dl className="mt-4 divide-y divide-rule border-y border-rule">{[['Player', form.playerName], ['Date of birth', form.dateOfBirth], ['Category', `${form.categoryName} ? ${form.ageGroup}`], ['Age at eligibility cutoff', form.age], ['Mobile', form.phone], ['FIDE ID', form.fideId || 'Not supplied'], ['AICF ID', form.aicfId || 'Not supplied'], ['Sex', form.sex || 'Not supplied'], ['Address', form.address || 'Not supplied'], ['Event', event.name], ['Date', date(event.starts)], ['Entry fee', money(event.fee)]].map(([label, value]) => <div key={label} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 py-3 text-sm"><dt className="text-muted">{label}</dt><dd className="font-semibold">{value}</dd></div>)}</dl>
-    <div className="mt-5 flex flex-wrap gap-3"><button type="button" className={button} onClick={() => setStep('details')}>Edit details</button><button type="button" className="min-h-11 rounded border border-evergreen px-4 font-bold" disabled={busy} onClick={() => void createEntry()}>{busy ? 'Submitting?' : 'Confirm and submit entry'}</button></div>
+    <dl className="mt-4 divide-y divide-rule border-y border-rule">{[['Player', form.playerName], ['Date of birth', form.dateOfBirth], ['Category', `${form.categoryName} · ${form.ageGroup}`], ['Age at eligibility cutoff', form.age], ['Mobile', form.phone], ['FIDE ID', form.fideId || 'Not supplied'], ['AICF ID', form.aicfId || 'Not supplied'], ['Sex', form.sex || 'Not supplied'], ['Address', form.address || 'Not supplied'], ['Event', event.name], ['Date', date(event.starts)], ['Entry fee', money(event.fee)]].map(([label, value]) => <div key={label} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 py-3 text-sm"><dt className="text-muted">{label}</dt><dd className="font-semibold">{value}</dd></div>)}</dl>
+    <div className="mt-5 flex flex-wrap gap-3"><button type="button" className={button} onClick={() => setStep('details')}>Edit details</button><button type="button" className="min-h-11 rounded border border-evergreen px-4 font-bold" disabled={busy} onClick={() => void createEntry()}>{busy ? 'Submitting…' : 'Confirm and submit entry'}</button></div>
     {message && <p role="alert" className="mt-3 font-semibold text-terracotta">{message}</p>}
   </section>
 
@@ -242,7 +242,7 @@ function EventDetail({ event, players, refresh }: { event: Tournament; players: 
         <section className="mt-7">
           <h2 className="font-display text-2xl font-bold">Categories</h2>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            {event.categories.map(category => <div key={category.name} className="rounded border border-rule p-4"><h3 className="font-bold">{category.name}</h3><p className="mt-1 text-muted">{category.ages.join(', ')}</p>{category.ageRules?.map(rule => <p key={rule.label} className="mt-2 text-sm">{rule.label}{rule.minAge != null || rule.maxAge != null ? ` ? ${rule.minAge ?? '?'}?${rule.maxAge ?? '?'} years` : ''}</p>)}</div>)}
+            {event.categories.map(category => <div key={category.name} className="rounded border border-rule p-4"><h3 className="font-bold">{category.name}</h3><p className="mt-1 text-muted">{category.ages.join(', ')}</p>{category.ageRules?.map(rule => <p key={rule.label} className="mt-2 text-sm">{rule.label}{rule.minAge != null && rule.maxAge != null ? ` · ages ${rule.minAge}–${rule.maxAge}` : rule.minAge != null ? ` · ages ${rule.minAge}+` : rule.maxAge != null ? ` · up to age ${rule.maxAge}` : ''}</p>)}</div>)}
           </div>
         </section>
         {event.details?.eligibilityRules && <TextSection title="Eligibility">{event.details.eligibilityRules}</TextSection>}

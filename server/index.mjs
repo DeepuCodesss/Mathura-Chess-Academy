@@ -32,7 +32,7 @@ function staticFile(req, res) {
   res.setHeader('content-length',bytes.length)
   res.setHeader('x-content-type-options','nosniff')
   res.setHeader('referrer-policy','strict-origin-when-cross-origin')
-  if (target.includes(`${path.sep}assets${path.sep}`)) res.setHeader('cache-control','public, max-age=31536000, immutable')
+  if (target.includes(`${path.sep}assets${path.sep}`) || target.includes(`${path.sep}academy${path.sep}optimized${path.sep}`)) res.setHeader('cache-control','public, max-age=31536000, immutable')
   else res.setHeader('cache-control','no-cache')
   res.end(req.method === 'HEAD' ? undefined : bytes)
 }
