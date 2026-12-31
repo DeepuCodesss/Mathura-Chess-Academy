@@ -6,6 +6,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import QRCode from 'qrcode'
+import { PNG } from 'pngjs'
 import { tournamentApi } from '../server/tournament-api.mjs'
 import { inspectUpiQr } from '../server/uploads.mjs'
 
@@ -231,6 +232,18 @@ test('paid native registration checks a decoded UPI QR, keeps proof private, and
   assert.equal((await fetch(`${baseUrl}${brochure.body.brochureUrl}`)).status, 200)
   const payload = 'upi://pay?pa=mathura%40icici&pn=Mathura%20Chess%20Academy&am=100&cu=INR'
   const qr = await QRCode.toBuffer(payload, { type: 'png', errorCorrectionLevel: 'M' })
+  const bannerImage = new PNG({ width: 1200, height: 700 })
+  let randomState = 17
+  for (let i = 0; i < bannerImage.data.length; i += 4) { randomState = (randomState * 48271) % 2147483647; bannerImage.data[i] = randomState % 256; randomState = (randomState * 48271) % 2147483647; bannerImage.data[i + 1] = randomState % 256; randomState = (randomState * 48271) % 2147483647; bannerImage.data[i + 2] = randomState % 256; bannerImage.data[i + 3] = 255 }
+  const bannerPng = PNG.sync.write(bannerImage)
+  const banner = await call(`/api/organiser/events/${event.id}/uploads/banner`, { method: 'POST', cookie: organiserCookie, body: { dataBase64: bannerPng.toString('base64'), fileName: 'synthetic-banner.png', mimeType: 'image/png' } })
+  assert.equal(banner.status, 201, JSON.stringify(banner.body))
+  const publicImage = await fetch(`${baseUrl}${banner.body.bannerUrl}`)
+  assert.equal(publicImage.status, 200)
+  assert.equal(publicImage.headers.get('content-type'), 'image/jpeg')
+  assert.ok(Number(publicImage.headers.get('content-length')) < bannerPng.length)
+  assert.match(publicImage.headers.get('cache-control'), /immutable/)
+  assert.equal((await call(`/api/events/${event.slug}`)).body.event.bannerUrl, banner.body.bannerUrl)
   const uploaded = await call(`/api/organiser/events/${event.id}/uploads/payment-qr`, { method: 'POST', cookie: organiserCookie, body: { dataBase64: qr.toString('base64') } })
   assert.equal(uploaded.status, 201, JSON.stringify(uploaded.body))
   assert.equal(uploaded.body.matchesConfiguredUpi, true)
@@ -277,6 +290,9 @@ test('paid native registration checks a decoded UPI QR, keeps proof private, and
   assert.equal(players.body.players[0].fideId, '12345678')
   assert.equal(players.body.players[0].aicfId, 'AICF-TEST-01')
   assert.equal(players.body.players[0].sex, 'female')
+  const detailWithPlayers = await call(`/api/events/${event.slug}`)
+  assert.equal(detailWithPlayers.body.players.length, 1)
+  assert.equal(detailWithPlayers.body.players[0].name, 'Synthetic Public Junior')
   assert.equal(JSON.stringify(players.body).includes('9634191983'), false)
   assert.equal(JSON.stringify(players.body).includes('2014-04-03'), false)
   assert.equal(JSON.stringify(players.body).includes('Private synthetic address'), false)

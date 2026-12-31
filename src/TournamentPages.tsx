@@ -6,57 +6,94 @@ const button = 'inline-flex min-h-11 items-center justify-center rounded bg-gold
 const input = 'mt-1 min-h-11 w-full rounded border border-rule bg-paper px-3 py-2 text-base'
 const fileInput = 'mt-1 block min-h-12 w-full cursor-pointer rounded border border-rule bg-paper px-3 py-2 text-sm transition hover:border-evergreen focus:outline-none focus:ring-2 focus:ring-evergreen/30 file:mr-3 file:cursor-pointer file:rounded file:border-0 file:bg-evergreen file:px-4 file:py-2 file:font-bold file:text-white'
 type Player = { name: string; fideId?: string; aicfId?: string; sex?: string; title?: string; rating?: number | null; ratingKind?: string; club?: string; category?: string; group?: string; ratings?: {standard?:number|null;rapid?:number|null;blitz?:number|null;source?:string;asOf?:string}|null; rank?: number | null; points?: number | null; tieBreaks?: {name:string;value:string}[]; public?: boolean }
+type PublicEventBundle = { event: Tournament; players: Player[] }
+const eventBundleCache = new Map<string, PublicEventBundle>()
+const eventBundleRequests = new Map<string, Promise<PublicEventBundle>>()
 async function api(path: string, options: RequestInit = {}) {
   const response = await fetch(path, { ...options, headers: { 'content-type': 'application/json', ...options.headers } })
   const body = await response.json().catch(() => ({}))
   if (!response.ok) throw new Error(body.error || `Request failed (${response.status}).`)
   return body
 }
+function fetchEventBundle(slug: string) {
+  const pending = eventBundleRequests.get(slug)
+  if (pending) return pending
+  const request = api(`/api/events/${encodeURIComponent(slug)}`).then(body => {
+    const bundle = { event: body.event as Tournament, players: (body.players || []) as Player[] }
+    eventBundleCache.set(slug, bundle)
+    return bundle
+  }).finally(() => eventBundleRequests.delete(slug))
+  eventBundleRequests.set(slug, request)
+  return request
+}
+function prefetchEventBundle(slug: string) {
+  if (!eventBundleCache.has(slug)) void fetchEventBundle(slug).catch(() => {})
+}
 const money = (n: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(n)
 const date = (value: string) => new Intl.DateTimeFormat('en-IN', { dateStyle: 'full', timeZone: 'Asia/Kolkata' }).format(new Date(value))
 const dt = (value?: string) => value ? new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(new Date(value)) + ' IST' : ''
 function status(event: Tournament) { return event.registrationOpen ? 'Entries open' : event.phase === 'ongoing' ? 'In progress' : event.phase === 'past' ? 'Completed' : event.phase === 'cancelled' ? 'Cancelled' : event.registrationMode === 'closed' ? 'Entries closed' : 'Coming soon' }
 function useRefresh(slug: string) {
-  const [event, setEvent] = useState<Tournament | null>(null)
-  const [players, setPlayers] = useState<Player[]>([])
+  const [event, setEvent] = useState<Tournament | null>(() => eventBundleCache.get(slug)?.event ?? null)
+  const [players, setPlayers] = useState<Player[]>(() => eventBundleCache.get(slug)?.players ?? [])
+  const [playersReady, setPlayersReady] = useState(() => eventBundleCache.has(slug))
   const [error, setError] = useState('')
   useEffect(() => {
     let alive = true
+    const cached = eventBundleCache.get(slug)
+    setEvent(cached?.event ?? null)
+    setPlayers(cached?.players ?? [])
+    setPlayersReady(Boolean(cached))
     const loadEvent = async () => {
       try {
-        const body = await api(`/api/events/${encodeURIComponent(slug)}`)
-        if (alive) { setEvent(body.event); setError('') }
-      } catch (e) { if (alive) setError((e as Error).message) }
+        const bundle = await fetchEventBundle(slug)
+        if (alive) { setEvent(bundle.event); setPlayers(bundle.players); setPlayersReady(true); setError('') }
+      } catch (e) { if (alive) { setError((e as Error).message); void loadPlayers() } }
     }
     const loadPlayers = async () => {
       try {
         const body = await api(`/api/events/${encodeURIComponent(slug)}/players`)
-        if (alive) setPlayers(current => JSON.stringify(current) === JSON.stringify(body.players || []) ? current : body.players || [])
+        if (alive) { const next = body.players || []; const previous = eventBundleCache.get(slug); if (previous) eventBundleCache.set(slug, { ...previous, players: next }); setPlayers(current => JSON.stringify(current) === JSON.stringify(next) ? current : next); setPlayersReady(true) }
       } catch { /* Keep the last published roster visible during a temporary network issue. */ }
     }
     void loadEvent()
-    void loadPlayers()
     const timer = window.setInterval(loadPlayers, 10000)
     return () => { alive = false; window.clearInterval(timer) }
   }, [slug])
-  return { event, players, error, refresh: () => { void api(`/api/events/${encodeURIComponent(slug)}/players`).then(body => setPlayers(body.players || [])).catch(() => {}) } }
+  return { event, players, playersReady, error, refresh: () => { void api(`/api/events/${encodeURIComponent(slug)}/players`).then(body => { const next = body.players || []; const previous = eventBundleCache.get(slug); if (previous) eventBundleCache.set(slug, { ...previous, players: next }); setPlayers(next); setPlayersReady(true) }).catch(() => {}) } }
 }
 function Card({ event }: { event: Tournament }) {
   return <article className="border-t border-rule py-6 md:grid md:grid-cols-[1fr_auto] md:items-center md:gap-6">
-    <div><p className="text-sm font-bold uppercase tracking-wide text-terracotta">{status(event)}{event.confirmedCount ? ` · ${event.confirmedCount} confirmed` : ''}</p><h2 className="mt-1 font-display text-2xl font-bold"><a className="hover:underline" href={`/tournaments/${event.slug}`}>{event.name}</a></h2><p className="mt-1 text-muted">{date(event.starts)}{event.venue ? ` · ${event.venue}` : ''}</p><p className="mt-2 max-w-3xl text-muted">{event.occasion}</p><div className="mt-3 flex flex-wrap gap-2">{event.categories.map(category => <span key={category.name} className="rounded-full border border-rule px-3 py-1 text-sm">{category.name}: {category.ages.join(', ')}</span>)}</div></div>
+    {event.bannerUrl && <a href={`/tournaments/${event.slug}`} aria-label={`Open ${event.name}`} onPointerEnter={() => prefetchEventBundle(event.slug)} onFocus={() => prefetchEventBundle(event.slug)} className="mb-4 block overflow-hidden rounded md:col-span-2"><img src={event.bannerUrl} alt={`${event.name} tournament banner`} loading="lazy" decoding="async" className="aspect-[16/7] w-full object-cover" /></a>}
+    <div><p className="text-sm font-bold uppercase tracking-wide text-terracotta">{status(event)}{event.confirmedCount ? ` · ${event.confirmedCount} confirmed` : ''}</p><h2 className="mt-1 font-display text-2xl font-bold"><a className="hover:underline" onPointerEnter={() => prefetchEventBundle(event.slug)} onFocus={() => prefetchEventBundle(event.slug)} href={`/tournaments/${event.slug}`}>{event.name}</a></h2><p className="mt-1 text-muted">{date(event.starts)}{event.venue ? ` · ${event.venue}` : ''}</p><p className="mt-2 max-w-3xl text-muted">{event.occasion}</p><div className="mt-3 flex flex-wrap gap-2">{event.categories.map(category => <span key={category.name} className="rounded-full border border-rule px-3 py-1 text-sm">{category.name}: {category.ages.join(', ')}</span>)}</div></div>
     <div className="mt-4 flex flex-wrap items-center gap-3 md:mt-0 md:justify-end"><p className="font-display text-xl font-bold">{money(event.fee)} <span className="text-sm font-normal text-muted">per player</span></p><a className={button} href={`/tournaments/${event.slug}${event.registrationMode === 'native' ? '#registration' : ''}`}>{event.registrationMode === 'native' && event.registrationOpen ? 'Enter tournament' : 'Tournament details'}</a></div>
   </article>
 }
 export function TournamentIndex({ events }: { events: Tournament[] }) {
   const [filter, setFilter] = useState('all')
-  const ordered = useMemo(() => [...events].sort((a,b)=>{const order=(v?:string)=>v==='upcoming'?0:v==='ongoing'?1:v==='past'?2:v==='cancelled'?3:4;return order(a.phase)-order(b.phase)||Date.parse(a.starts)-Date.parse(b.starts)}),[events])
-  const featured = ordered.find(event=>event.phase==='upcoming'&&event.registrationMode!=='closed')
+  const ordered = useMemo(() => [...events].sort((a, b) => {
+    const order = (value?: string) => value === 'upcoming' ? 0 : value === 'ongoing' ? 1 : value === 'past' ? 2 : value === 'cancelled' ? 3 : 4
+    return order(a.phase) - order(b.phase) || Date.parse(a.starts) - Date.parse(b.starts)
+  }), [events])
+  const featured = ordered.find(event => event.phase === 'upcoming' && event.registrationMode !== 'closed')
+  useEffect(() => { if (featured) prefetchEventBundle(featured.slug) }, [featured?.slug])
   const filtered = ordered.filter(event => filter === 'all' || event.phase === filter)
-  const remaining = filtered.filter(event=>event.slug!==featured?.slug)
-  return <div className={`${wrap} py-10 md:py-16`}><p className="text-sm font-bold uppercase tracking-wide text-terracotta">Over the board in Mathura</p><h1 className="mt-2 font-display text-4xl font-bold tracking-tight md:text-6xl">Tournaments</h1><p className="mt-4 max-w-2xl text-lg leading-relaxed text-muted">Find the next event, review categories and entry details, and follow confirmed players and results.</p>
-    <div className="mt-8 flex flex-wrap gap-2" aria-label="Tournament filter">{[['all','All tournaments'],['upcoming','Upcoming'],['ongoing','Ongoing'],['past','Past']].map(([value,label]) => <button key={value} onClick={() => setFilter(value)} aria-pressed={filter===value} className={`min-h-11 rounded-full border px-4 font-semibold ${filter===value?'border-evergreen bg-evergreen text-white':'border-rule hover:bg-surface'}`}>{label}</button>)}</div>
-    {featured&&filter!=='past'&&filter!=='ongoing'&&<section className="mt-6 rounded bg-night p-5 text-paper md:p-8"><p className="text-sm font-bold uppercase tracking-wide text-gold">Next tournament</p><h2 className="mt-2 font-display text-3xl font-bold md:text-4xl"><a className="hover:underline" href={`/tournaments/${featured.slug}`}>{featured.name}</a></h2><p className="mt-2 text-mist">{date(featured.starts)}{featured.venue?` · ${featured.venue}`:''}</p><p className="mt-3 text-mist">{featured.categories.map(category=>`${category.name}: ${category.ages.join(', ')}`).join(' · ')}{featured.details?.timeControl?` · ${featured.details.timeControl}`:''}</p><p className="mt-3 font-semibold">{money(featured.fee)} per player{featured.confirmedCount?` · ${featured.confirmedCount} confirmed`:''}</p><a href={`/tournaments/${featured.slug}${featured.registrationMode==='native'?'#registration':''}`} className={`${button} mt-5`}>{featured.registrationOpen?'Register · '+money(featured.fee):'View tournament details'}</a></section>}
-    <div className="mt-5">{remaining.length ? remaining.map(event => <Card key={event.slug} event={event}/>) : !featured||filter==='past'||filter==='ongoing'?<p className="border-t border-rule py-8 text-muted">No tournaments in this view yet. Please check back for the next Mathura event.</p>:null}</div>
+  const remaining = filtered.filter(event => event.slug !== featured?.slug)
+  return <div className={`${wrap} py-10 md:py-16`}>
+    <p className="text-sm font-bold uppercase tracking-wide text-terracotta">Over the board in Mathura</p>
+    <h1 className="mt-2 font-display text-4xl font-bold tracking-tight md:text-6xl">Tournaments</h1>
+    <p className="mt-4 max-w-2xl text-lg leading-relaxed text-muted">Find the next event, review categories and entry details, and follow confirmed players and results.</p>
+    <div className="mt-8 flex flex-wrap gap-2" aria-label="Tournament filter">{[['all', 'All tournaments'], ['upcoming', 'Upcoming'], ['ongoing', 'Ongoing'], ['past', 'Past']].map(([value, label]) => <button key={value} onClick={() => setFilter(value)} aria-pressed={filter === value} className={`min-h-11 rounded-full border px-4 font-semibold ${filter === value ? 'border-evergreen bg-evergreen text-white' : 'border-rule hover:bg-surface'}`}>{label}</button>)}</div>
+    {featured && filter !== 'past' && filter !== 'ongoing' && <section className="mt-6 rounded bg-night p-5 text-paper md:p-8">
+      {featured.bannerUrl && <img src={featured.bannerUrl} alt={`${featured.name} tournament banner`} loading="eager" fetchPriority="high" decoding="async" className="mb-5 aspect-[16/7] max-h-80 w-full rounded object-cover" />}
+      <p className="text-sm font-bold uppercase tracking-wide text-gold">Next tournament</p>
+      <h2 className="mt-2 font-display text-3xl font-bold md:text-4xl"><a className="hover:underline" onPointerEnter={() => prefetchEventBundle(featured.slug)} onFocus={() => prefetchEventBundle(featured.slug)} href={`/tournaments/${featured.slug}`}>{featured.name}</a></h2>
+      <p className="mt-2 text-mist">{date(featured.starts)}{featured.venue ? ` ? ${featured.venue}` : ''}</p>
+      <p className="mt-3 text-mist">{featured.categories.map(category => `${category.name}: ${category.ages.join(', ')}`).join(' ? ')}{featured.details?.timeControl ? ` ? ${featured.details.timeControl}` : ''}</p>
+      <p className="mt-3 font-semibold">{money(featured.fee)} per player{featured.confirmedCount ? ` ? ${featured.confirmedCount} confirmed` : ''}</p>
+      <a href={`/tournaments/${featured.slug}${featured.registrationMode === 'native' ? '#registration' : ''}`} className={`${button} mt-5`}>{featured.registrationOpen ? `Register ? ${money(featured.fee)}` : 'View tournament details'}</a>
+    </section>}
+    <div className="mt-5">{remaining.length ? remaining.map(event => <Card key={event.slug} event={event} />) : !featured || filter === 'past' || filter === 'ongoing' ? <p className="border-t border-rule py-8 text-muted">No tournaments in this view yet. Please check back for the next Mathura event.</p> : null}</div>
     <div className="mt-10 rounded bg-night p-6 text-paper md:p-8"><h2 className="font-display text-2xl font-bold">New to tournament chess?</h2><p className="mt-2 max-w-2xl text-mist">Check the age categories and reporting time before entering. If you are unsure which section fits, contact the organiser listed on the event page.</p></div>
   </div>
 }
@@ -192,7 +229,7 @@ function Registration({ event, refresh }: { event: Tournament; refresh: () => vo
     {message && <p role="alert" className="mt-3 font-semibold text-terracotta">{message}</p>}
   </form>
 }
-function EventDetail({ event, players, refresh }: { event: Tournament; players: Player[]; refresh: () => void }) {
+function EventDetail({ event, players, playersReady, refresh }: { event: Tournament; players: Player[]; playersReady: boolean; refresh: () => void }) {
   const [tab, setTab] = useState<'players' | 'results'>('players')
   const registerHref = event.registrationMode === 'native' && event.registrationOpen
     ? '#registration'
@@ -225,7 +262,7 @@ function EventDetail({ event, players, refresh }: { event: Tournament; players: 
       <main className="order-first min-w-0">
         <p className="text-sm font-bold uppercase tracking-wide text-terracotta">{status(event)}{event.confirmedCount ? ` ? ${event.confirmedCount} players` : ''}</p>
         <h1 className="mt-2 font-display text-4xl font-bold tracking-tight md:text-6xl">{event.name}</h1>
-        {event.bannerUrl && <img src={event.bannerUrl} alt={`${event.name} banner`} className="mt-5 max-h-[26rem] w-full rounded border border-rule object-cover" />}
+        {event.bannerUrl && <img src={event.bannerUrl} alt={`${event.name} banner`} loading="eager" fetchPriority="high" decoding="async" className="mt-5 aspect-[16/7] max-h-[26rem] w-full rounded border border-rule object-cover" />}
         <p className="mt-4 text-xl">{date(event.starts)}</p>
         <p className="mt-2 text-muted">{event.venue}{event.details?.city ? ` ? ${event.details.city}` : ''}{event.directionsUrl && <> ? <a className="font-semibold underline" href={event.directionsUrl} target="_blank" rel="noreferrer">Directions</a></>}</p>
         {event.occasion && <p className="mt-5 max-w-3xl leading-relaxed text-muted">{event.occasion}</p>}
@@ -254,7 +291,7 @@ function EventDetail({ event, players, refresh }: { event: Tournament; players: 
             <button className={`min-h-11 px-4 font-bold ${tab === 'players' ? 'border-b-2 border-evergreen' : ''}`} onClick={() => setTab('players')}>Players ({players.length})</button>
             <button className={`min-h-11 px-4 font-bold ${tab === 'results' ? 'border-b-2 border-evergreen' : ''}`} onClick={() => setTab('results')}>Results</button>
           </div>
-          {tab === 'players' ? <Players players={players} /> : <Results event={event} />}
+          {tab === 'players' ? <Players players={players} loading={!playersReady} /> : <Results event={event} />}
         </div>
         {event.registrationMode === 'native' && event.registrationOpen && <div className="mt-10" id="registration"><Registration event={event} refresh={refresh} /></div>}
       </main>
@@ -264,7 +301,7 @@ function EventDetail({ event, players, refresh }: { event: Tournament; players: 
 function Info({label,children}:{label:string;children:React.ReactNode}){return <div><dt className="text-xs font-bold uppercase tracking-wide text-terracotta">{label}</dt><dd className="mt-1">{children}</dd></div>}
 function TextSection({title,children}:{title:string;children:string}){return <section className="mt-6"><h2 className="font-display text-xl font-bold">{title}</h2><p className="mt-2 whitespace-pre-line leading-relaxed text-muted">{children}</p></section>}
 function ratingText(player:Player){if(player.rating!=null){const kind=player.ratingKind==='standard'||player.ratingKind==='classical'?'Standard · source-reported':player.ratingKind==='rapid'?'Rapid · source-reported':player.ratingKind==='blitz'?'Blitz · source-reported':player.ratingKind==='online-unknown'?'Online · Chess.com':player.ratingKind||'Source-reported';return `${player.rating} · ${kind}`}const values=[['Standard',player.ratings?.standard],['Rapid',player.ratings?.rapid],['Blitz',player.ratings?.blitz]].filter(([,value])=>value!=null).map(([label,value])=>`${value} ${label}`);return values.length?`${values.join(' · ')}${player.ratings?.source?` · ${player.ratings.source}`:''}`:'Unrated / unknown'}
-function Players({ players }: { players: Player[] }) {
+function Players({ players, loading }: { players: Player[]; loading: boolean }) {
   const [search, setSearch] = useState('')
   const filtered = players.filter(player => `${player.name} ${player.group || player.category || ''} ${player.club || ''}`.toLowerCase().includes(search.toLowerCase()))
   return <div className="mt-4">
@@ -272,15 +309,15 @@ function Players({ players }: { players: Player[] }) {
     <div className="mt-4 overflow-hidden rounded-lg border border-rule bg-white shadow-sm"><div className="overflow-x-auto"><table className="w-full min-w-[980px] border-collapse text-left text-sm">
       <thead className="bg-ink text-white"><tr><th className="px-4 py-3">Rank</th><th className="px-4 py-3">Player</th><th className="px-4 py-3">Category</th><th className="px-4 py-3">Sex</th><th className="px-4 py-3">FIDE ID</th><th className="px-4 py-3">AICF ID</th><th className="px-4 py-3">Rating</th><th className="px-4 py-3">Points / tie-breaks</th><th className="px-4 py-3">Club</th></tr></thead>
       <tbody>{filtered.map((player, index) => <tr key={`${player.name}-${index}`} className="border-b border-rule odd:bg-white even:bg-paper/70 hover:bg-gold/10"><td className="px-4 py-3 font-bold tabular-nums">{player.rank ?? '—'}</td><td className="px-4 py-3 font-semibold">{player.name}{player.title ? <span className="ml-1 text-xs font-bold text-terracotta">{player.title}</span> : null}</td><td className="px-4 py-3">{player.category || player.group || '—'}</td><td className="px-4 py-3 capitalize">{player.sex || '—'}</td><td className="px-4 py-3 tabular-nums">{player.fideId || '—'}</td><td className="px-4 py-3 tabular-nums">{player.aicfId || '—'}</td><td className="px-4 py-3">{ratingText(player)}</td><td className="px-4 py-3">{player.points ?? '—'}{player.tieBreaks?.length ? <span className="mt-1 block text-xs text-muted">{player.tieBreaks.map(item=>`${item.name}: ${item.value}`).join(' · ')}</span> : null}</td><td className="px-4 py-3">{player.club || '—'}</td></tr>)}</tbody>
-    </table></div>{!filtered.length && <p className="py-6 text-center text-muted">{search ? 'No matching player.' : 'The organiser has not published a player list yet.'}</p>}</div>
+    </table></div>{!filtered.length && <p role={loading ? 'status' : undefined} className="py-6 text-center text-muted">{search ? 'No matching player.' : loading ? 'Loading the player list…' : 'The organiser has not published a player list yet.'}</p>}</div>
   </div>
 }
 function Results({event}:{event:Tournament}){const [group,setGroup]=useState('');const [round,setRound]=useState(0);const [data,setData]=useState<any>(null);useEffect(()=>{let active=true;const query=new URLSearchParams();if(group)query.set('group',group);if(round)query.set('round',String(round));void api(`/api/events/${event.slug}/results?${query}`).then(value=>{if(active){setData(value);if(!group&&value.selectedGroup)setGroup(value.selectedGroup);if(!round&&value.selectedRound)setRound(value.selectedRound)}}).catch(()=>{});return()=>{active=false}},[event.slug,group,round]);return <div className="mt-4">{event.results?.sources?.length?<div className="space-y-3">{event.results.sources.map((source,i)=><a key={i} href={source.url} target="_blank" rel="noreferrer" className="block rounded border border-rule p-4 font-semibold hover:bg-surface">{source.groupName} official results ↗<span className="mt-1 block text-xs font-normal text-muted">{source.last_success_at?`Last refreshed ${dt(source.last_success_at)}`:'Source link'}{source.provider==='chess.com'?' · Chess.com online ratings are separate from FIDE ratings':''}</span></a>)}</div>:null}{data?.groups?.length>0&&<div className="mt-5"><div className="flex flex-wrap gap-3"><label className="text-sm font-bold">Group<select className={input} value={data.selectedGroup} onChange={e=>{setGroup(e.target.value);setRound(0)}}>{data.groups.map((item:string)=><option key={item}>{item}</option>)}</select></label>{data.rounds?.length>0&&<label className="text-sm font-bold">Round<select className={input} value={data.selectedRound} onChange={e=>setRound(Number(e.target.value))}>{data.rounds.map((item:number)=><option key={item} value={item}>{item}</option>)}</select></label>}</div>{data.standings?.length>0&&<><h3 className="mt-5 font-display text-xl font-bold">Standings</h3><TableResults rows={data.standings}/></>}{data.pairings?.length>0&&<><h3 className="mt-5 font-display text-xl font-bold">Pairings · round {data.selectedRound}</h3><div className="mt-2 space-y-1">{data.pairings.map((pair: any,i:number)=><p key={i} className="border-b border-rule py-2 text-sm">Board {pair.board||i+1} · {pair.white} — {pair.black} · <strong>{pair.result||'Pending'}</strong></p>)}</div></>}</div>}{!data?.standings?.length&&!event.results?.sources?.length&&<p className="py-5 text-muted">Official standings will appear here when the organiser publishes results.</p>}</div>}
 function TableResults({rows}:{rows:any[]}){return <div className="mt-2 overflow-x-auto"><table className="w-full border-collapse text-left text-sm"><thead><tr className="border-b border-rule text-muted"><th className="py-2 pr-3">Rank</th><th className="py-2 pr-3">Player</th><th className="py-2">Points</th></tr></thead><tbody>{rows.map((row,i)=><tr key={`${row.name}-${i}`} className="border-b border-rule"><td className="py-2 pr-3">{row.rank||'—'}</td><td className="py-2 pr-3">{row.name}{row.fideId?` · FIDE ${row.fideId}`:''}</td><td>{row.points??'—'}</td></tr>)}</tbody></table></div>}
 export function TournamentRoute({ slug, events }: { slug: string; events: Tournament[] }) {
-  const {event: live,players,error,refresh }=useRefresh(slug); const event=live||events.find(item=>item.slug===slug)
+  const {event: live,players,playersReady,error,refresh }=useRefresh(slug); const event=live||events.find(item=>item.slug===slug)
   useEffect(()=>{if(location.hash==='#registration')requestAnimationFrame(()=>document.getElementById('registration')?.scrollIntoView({behavior:'smooth',block:'start'}))},[slug,event?.registrationMode])
-  return event?<EventDetail event={event} players={players} refresh={refresh}/>:<div className={`${wrap} py-16`}><h1 className="font-display text-3xl font-bold">Tournament unavailable</h1><p className="mt-2 text-muted">{error||'This event is not published.'}</p><a className="mt-4 inline-block font-bold underline" href="/tournaments">See all tournaments</a></div>
+  return event?<EventDetail event={event} players={players} playersReady={playersReady} refresh={refresh}/>:<div className={`${wrap} py-16`}><h1 className="font-display text-3xl font-bold">Tournament unavailable</h1><p className="mt-2 text-muted">{error||'This event is not published.'}</p><a className="mt-4 inline-block font-bold underline" href="/tournaments">See all tournaments</a></div>
 }
 export function RegistrationStatus({ token }: { token: string }) {
   const [data, setData] = useState<any>(null)

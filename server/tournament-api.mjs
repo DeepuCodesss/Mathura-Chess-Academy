@@ -2,12 +2,15 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { PNG } from 'pngjs'
+import jpeg from 'jpeg-js'
 import { createPostgresDatabase } from './postgres.mjs'
 import { saveUpload, readUpload, removeUpload } from './uploads.mjs'
 import { fetchTournamentImport, normalizeHeading, parseTournamentUrl, previewTabularImport } from './importers.mjs'
 
 const statuses = new Set(['draft', 'published', 'open', 'closed', 'cancelled', 'archived'])
 const registrationRate = new Map()
+const publicBannerCache = new Map()
 const defaultPayment = Object.freeze({ qrMode: 'default', payeeName: 'Arjun Arora', upiId: 'mathurachess@ptyes', qrUploadKey: 'default-arjun', qrPayload: 'upi://pay?pa=mathurachess@ptyes&pn=ARJUN%20ARORA', qrUrl: '/default-payment-qr.png' })
 const json = (res, status, body) => {
   res.statusCode = status
@@ -321,14 +324,42 @@ function decodeBase64(value, maxBytes, label) {
   return buffer
 }
 
-function sendUpload(res, buffer, mimeType, filename = '') {
+function sendUpload(res, buffer, mimeType, filename = '', cacheControl) {
   res.statusCode = 200
   res.setHeader('content-type', mimeType)
   res.setHeader('content-length', buffer.length)
-  res.setHeader('cache-control', mimeType === 'application/pdf' ? 'public, max-age=3600' : 'private, no-store')
+  res.setHeader('cache-control', cacheControl || (mimeType === 'application/pdf' ? 'public, max-age=3600' : 'private, no-store'))
   res.setHeader('x-content-type-options', 'nosniff')
   if (filename) res.setHeader('content-disposition', `inline; filename="${filename.replace(/[^a-z0-9._ -]/gi, '')}"`)
   res.end(buffer)
+}
+
+function optimizedPublicBanner(uploadKey, buffer, mimeType) {
+  const cached = publicBannerCache.get(uploadKey)
+  if (cached) return cached
+  if (mimeType !== 'image/png' || buffer.length < 350 * 1024) return { buffer, mimeType }
+  try {
+    const image = PNG.sync.read(buffer)
+    const rgba = Buffer.from(image.data)
+    for (let i = 0; i < rgba.length; i += 4) {
+      const alpha = rgba[i + 3] / 255
+      if (alpha < 1) {
+        rgba[i] = Math.round(rgba[i] * alpha + 255 * (1 - alpha))
+        rgba[i + 1] = Math.round(rgba[i + 1] * alpha + 255 * (1 - alpha))
+        rgba[i + 2] = Math.round(rgba[i + 2] * alpha + 255 * (1 - alpha))
+        rgba[i + 3] = 255
+      }
+    }
+    const converted = jpeg.encode({ data: rgba, width: image.width, height: image.height }, 86).data
+    const result = converted.length < buffer.length * 0.9 ? { buffer: converted, mimeType: 'image/jpeg' } : { buffer, mimeType }
+    if (result.buffer !== buffer) {
+      if (publicBannerCache.size >= 24) publicBannerCache.delete(publicBannerCache.keys().next().value)
+      publicBannerCache.set(uploadKey, result)
+    }
+    return result
+  } catch {
+    return { buffer, mimeType }
+  }
 }
 
 function statusForRegistration(row, paymentMethod = '') {
@@ -650,7 +681,7 @@ export function tournamentApi(root) {
         if (publicEventMatch) {
           const record = getEventBySlug(database(), publicEventMatch[1])
           if (!record || ['draft', 'archived'].includes(record.status)) return json(res, 404, { error: 'Event not found.' })
-          return json(res, 200, { event: publicEvent(database(), record) })
+          return json(res, 200, { event: publicEvent(database(), record), players: publicPlayers(database(), record.id) })
         }
         const playerListMatch = method === 'GET' && /^\/api\/events\/([a-z0-9-]+)\/players$/.exec(url.pathname)
         if (playerListMatch) {
@@ -685,7 +716,8 @@ export function tournamentApi(root) {
         if (brochureMatch) {
           const found = readUpload(root, database(), brochureMatch[1], 'brochure')
           if (!found) return json(res, 404, { error: 'Brochure unavailable.' })
-          return sendUpload(res, found.buffer, found.upload.mime_type, 'tournament-upload')
+          const banner = optimizedPublicBanner(brochureMatch[1], found.buffer, found.upload.mime_type)
+          return sendUpload(res, banner.buffer, banner.mimeType, 'tournament-upload', 'public, max-age=31536000, immutable')
         }
         const qrMatch = method === 'GET' && /^\/api\/events\/([a-z0-9-]+)\/payment-qr$/.exec(url.pathname)
         if (qrMatch) {
