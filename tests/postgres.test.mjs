@@ -19,4 +19,6 @@ test('Postgres inserts return identifiers and preserve conflict handling order',
     'INSERT INTO tournaments(slug) VALUES($1) ON CONFLICT DO NOTHING RETURNING id')
   assert.equal(postgresSql('INSERT INTO registrations(player_name) VALUES(?)'),
     'INSERT INTO registrations(player_name) VALUES($1) RETURNING id')
+  assert.equal(postgresSql('INSERT INTO organiser_sessions(token_hash, created_at, expires_at) VALUES(?,?,?)'),
+    'INSERT INTO organiser_sessions(token_hash, created_at, expires_at) VALUES($1,$2,$3)')
 })

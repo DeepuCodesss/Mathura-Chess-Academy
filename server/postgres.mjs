@@ -15,7 +15,7 @@ export function postgresSql(sql) {
   if (ignoreConflicts) translated += ' ON CONFLICT DO NOTHING'
   if (/^\s*INSERT\s+INTO\s+\w+/i.test(translated) && !/\bRETURNING\b/i.test(translated)) {
     const table = /^\s*INSERT\s+INTO\s+(\w+)/i.exec(translated)?.[1]
-    if (table && table.toLowerCase() !== 'schema_migrations') translated += ' RETURNING id'
+    if (table && !new Set(['schema_migrations', 'organiser_sessions']).has(table.toLowerCase())) translated += ' RETURNING id'
   }
   return translated
 }
