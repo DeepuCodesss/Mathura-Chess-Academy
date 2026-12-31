@@ -70,3 +70,23 @@ Tests create temporary databases and synthetic tournament data. They do not subm
 The seeded `january-practice` record retains its existing slug, ₹100 player fee, date, categories and enquiry registration mode. Add verified venue/directions, category age boundaries, eligibility cutoff, registration deadline, confirmed rules/prizes/time control, authorised registration method and organiser contact details when known. Its existing registration mode is not changed automatically. The ₹2,500 monthly coaching tuition remains separate.
 
 Live access to the external provider sites was not validated during implementation. The importer has URL safety checks, documented provider adapters, synthetic HTML/CSV/XLSX parsing tests, and an offline spreadsheet flow; organisers should validate a permitted own-event source from the panel before relying on automatic refresh.
+
+## Render Free with Supabase
+
+The server uses SQLite locally when `DATABASE_URL` is unset. When `DATABASE_URL` is set, it runs the server-side Postgres adapter and applies `server/migrations/` at startup. Keep the database URL and Supabase secret key in Render environment variables; never place them in `VITE_*` variables or frontend files.
+
+Render Web Service settings:
+
+- Build command: `npm ci && npm run build`
+- Start command: `npm start`
+- Set `MATHURA_HOST=0.0.0.0` (Render assigns `PORT` automatically).
+- Set `DATABASE_URL` to the Supabase **Session pooler** connection string for this long-running Node service.
+- Set `SUPABASE_URL` to the Supabase Project URL.
+- Set `SUPABASE_SERVICE_ROLE_KEY` to the server-only service role/secret key.
+- Set `SUPABASE_STORAGE_BUCKET=mathura-uploads`.
+- Set `ORGANISER_PASSWORD` to a strong organiser-only password.
+- Set Render health check path to `/api/health`; a healthy Postgres deployment returns `database: postgres`.
+
+Create a **private** Supabase Storage bucket named `mathura-uploads`. Uploaded brochures, payment QR images and private payment proofs are stored there; proof downloads remain behind the organiser session. The bucket must stay private because the server uses the secret key to proxy files.
+
+After deploying, verify `/api/health` reports `ok: true`, `database: postgres`, and `uploads: supabase`. Then create and edit a draft tournament, reload it, and test a registration. Test file uploads only after the private bucket and storage environment variables are configured. Render Free services sleep after inactivity and their local files are temporary, so persistent records and uploads must remain in Supabase. This free setup is suitable for preview/testing; Render documents free instances as unsuitable for production use.

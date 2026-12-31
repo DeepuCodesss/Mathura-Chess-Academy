@@ -40,6 +40,6 @@ function staticFile(req, res) {
 const server = createServer((req,res) => api(req,res,() => staticFile(req,res)))
 const port = Number(process.env.PORT || 8445)
 const host = process.env.MATHURA_HOST || '127.0.0.1'
-server.listen(port,host,() => process.stdout.write(`Mathura Chess Academy local server: http://${host}:${port}\n`))
+server.listen(port,host,() => process.stdout.write(`Mathura Chess Academy server listening on http://${host}:${port}\n`))
 server.on('close',() => api.close())
 for (const signal of ['SIGINT','SIGTERM']) process.on(signal,() => server.close(() => process.exit(0)))

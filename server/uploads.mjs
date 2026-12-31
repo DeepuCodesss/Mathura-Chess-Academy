@@ -71,14 +71,16 @@ export function saveUpload(root, db, kind, buffer, options = {}) {
   if ((kind === 'brochure' && !options.tournamentId) || (kind === 'payment-proof' && !options.registrationId)) throw new Error('This upload needs a valid event or entry.')
   const uploadKey = `up_${randomBytes(24).toString('base64url')}`
   const storageName = `${randomBytes(24).toString('hex')}.bin`
-  const storagePath = path.join(storageDirectory(root), storageName)
-  writeFileSync(storagePath, buffer, { flag: 'wx' })
+  const storagePath = db.storageUpload ? storageName : path.join(storageDirectory(root), storageName)
+  if (db.storageUpload) db.storageUpload(storageName, buffer, detected.mimeType)
+  else writeFileSync(storagePath, buffer, { flag: 'wx' })
   try {
     const result = db.prepare('INSERT INTO uploads(upload_key,kind,storage_name,mime_type,byte_size,sha256,tournament_id,registration_id,created_at) VALUES(?,?,?,?,?,?,?,?,?)')
       .run(uploadKey, kind, storageName, detected.mimeType, buffer.length, createHash('sha256').update(buffer).digest('hex'), options.tournamentId || null, options.registrationId || null, new Date().toISOString())
     return { id: Number(result.lastInsertRowid), uploadKey, storagePath, detected }
   } catch (error) {
-    unlinkSync(storagePath)
+    if (db.storageDelete) db.storageDelete(storageName)
+    else unlinkSync(storagePath)
     throw error
   }
 }
@@ -86,14 +88,17 @@ export function saveUpload(root, db, kind, buffer, options = {}) {
 export function readUpload(root, db, uploadKey, expectedKind) {
   const upload = db.prepare('SELECT * FROM uploads WHERE upload_key = ? AND kind = ? AND deleted_at = \'\'').get(uploadKey, expectedKind)
   if (!upload) return null
-  const storagePath = path.join(storageDirectory(root), upload.storage_name)
-  return { upload, buffer: readFileSync(storagePath), storagePath }
+  const storagePath = db.storageDownload ? upload.storage_name : path.join(storageDirectory(root), upload.storage_name)
+  return { upload, buffer: db.storageDownload ? db.storageDownload(upload.storage_name) : readFileSync(storagePath), storagePath }
 }
 
 export function removeUpload(root, db, uploadKey) {
   const item = db.prepare("SELECT * FROM uploads WHERE upload_key = ? AND deleted_at = ''").get(uploadKey)
   if (!item) return false
-  try { unlinkSync(path.join(storageDirectory(root), item.storage_name)) } catch { /* A missing file still gets tombstoned. */ }
+  try {
+    if (db.storageDelete) db.storageDelete(item.storage_name)
+    else unlinkSync(path.join(storageDirectory(root), item.storage_name))
+  } catch { /* A missing file still gets tombstoned. */ }
   db.prepare('UPDATE uploads SET deleted_at = ? WHERE id = ?').run(new Date().toISOString(), item.id)
   return true
 }

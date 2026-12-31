@@ -41,6 +41,10 @@ async function call(url, { method = 'GET', body, cookie } = {}) {
 }
 
 test('public reads, organiser access, stable links, and event lifecycle', async () => {
+  const health = await call('/api/health')
+  assert.equal(health.status, 200)
+  assert.equal(health.body.ok, true)
+  assert.equal(health.body.database, 'sqlite')
   const publicStart = await call('/api/events')
   assert.equal(publicStart.status, 200)
   assert.equal(publicStart.body.events[0].slug, 'january-practice')

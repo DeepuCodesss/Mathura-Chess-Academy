@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
+import { createPostgresDatabase } from './postgres.mjs'
 import { saveUpload, readUpload, removeUpload } from './uploads.mjs'
 import { fetchTournamentImport, parseTournamentUrl, previewTabularImport } from './importers.mjs'
 
@@ -14,6 +15,33 @@ const json = (res, status, body) => {
 }
 
 function openDatabase(root) {
+  if (process.env.DATABASE_URL) {
+    const db = createPostgresDatabase(root)
+    db.exec('CREATE TABLE IF NOT EXISTS schema_migrations (version BIGINT PRIMARY KEY, applied_at TEXT NOT NULL)')
+    const migrations = readdirSync(path.join(root, 'server/migrations')).filter(name => /^\d+-.+\.sql$/.test(name)).sort()
+    for (const filename of migrations) {
+      const version = Number(filename.split('-')[0])
+      if (db.prepare('SELECT version FROM schema_migrations WHERE version = ?').get(version)) continue
+      db.exec('BEGIN')
+      try {
+        db.exec(readFileSync(path.join(root, 'server/migrations', filename), 'utf8'))
+        db.prepare('INSERT INTO schema_migrations(version, applied_at) VALUES(?, ?)').run(version, new Date().toISOString())
+        db.exec('COMMIT')
+      } catch (error) {
+        db.exec('ROLLBACK')
+        db.close()
+        throw error
+      }
+    }
+    const seedEvents = JSON.parse(readFileSync(path.join(root, 'src/events.json'), 'utf8'))
+    const insert = db.prepare(`INSERT OR IGNORE INTO tournaments(slug,name,occasion,starts,venue,directions_url,registration_deadline,categories_json,fee,status,registration_url,contact,brochure_url,results_a_url,results_b_url,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    const now = new Date().toISOString()
+    for (const event of seedEvents) {
+      insert.run(event.slug,event.name,event.occasion || '',event.starts,event.venue || '',event.directionsUrl || '',event.registrationDeadline || '',JSON.stringify(event.categories),event.fee,event.status,event.registrationUrl || '',event.contact || '',event.brochureUrl || '',event.resultsAUrl || '',event.resultsBUrl || '',now,now)
+    }
+    return db
+  }
   const file = process.env.MATHURA_DB_PATH || path.join(root, '.local', 'tournaments.sqlite')
   mkdirSync(path.dirname(file), { recursive: true })
   const db = new DatabaseSync(file)
@@ -542,6 +570,15 @@ export function tournamentApi(root) {
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
     if (!url.pathname.startsWith('/api/')) return next()
     const method = req.method || 'GET'
+    if (method === 'GET' && url.pathname === '/api/health') {
+      try {
+        database().prepare('SELECT 1 AS ok').get()
+        const hasStorageCredentials = Boolean(process.env.SUPABASE_URL && (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY))
+        return json(res, 200, { ok: true, database: process.env.DATABASE_URL ? 'postgres' : 'sqlite', uploads: process.env.DATABASE_URL ? hasStorageCredentials ? 'supabase' : 'unconfigured' : 'local' })
+      } catch {
+        return json(res, 503, { ok: false, database: 'unavailable' })
+      }
+    }
     const readBody = (limit = 200_000) => new Promise((resolve, reject) => {
       const chunks = []
       let size = 0
@@ -1037,11 +1074,12 @@ export function tournamentApi(root) {
         }
         return json(res, 405, { error: 'Method not allowed.' })
       } catch (error) {
-        if (error?.code === 'SQLITE_CONSTRAINT_UNIQUE') return json(res, 409, { error: 'That event link is already in use.' })
+        if (error?.code === 'SQLITE_CONSTRAINT_UNIQUE' || error?.code === '23505') return json(res, 409, { error: 'That event link or registration is already in use.' })
         return json(res, Number.isInteger(error?.statusCode) ? error.statusCode : error instanceof Error ? 400 : 500, { error: error instanceof Error ? error.message : 'Unexpected server error.' })
       }
     })()
   }
+  if (process.env.DATABASE_URL) database()
   handler.close = () => { db?.close(); db = undefined }
   return handler
 }
