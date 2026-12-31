@@ -1,0 +1,6 @@
+ALTER TABLE registrations ADD COLUMN date_of_birth TEXT NOT NULL DEFAULT '';
+ALTER TABLE registrations ADD COLUMN aicf_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE registrations ADD COLUMN address TEXT NOT NULL DEFAULT '';
+ALTER TABLE registrations ADD COLUMN sex TEXT NOT NULL DEFAULT '';
+ALTER TABLE registrations ADD COLUMN public_show_aicf INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE registrations ADD COLUMN public_show_sex INTEGER NOT NULL DEFAULT 0;

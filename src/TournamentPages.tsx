@@ -4,7 +4,7 @@ import type { Tournament } from './academy'
 const wrap = 'mx-auto w-full max-w-[calc(1280px+11vw)] px-5 md:px-[5.5vw]'
 const button = 'inline-flex min-h-11 items-center justify-center rounded bg-gold px-5 py-2 font-bold text-ink hover:bg-gold/80 disabled:opacity-50'
 const input = 'mt-1 min-h-11 w-full rounded border border-rule bg-paper px-3 py-2 text-base'
-type Player = { name: string; fideId?: string; title?: string; rating?: number | null; ratingKind?: string; club?: string; category?: string; group?: string; ratings?: {standard?:number|null;rapid?:number|null;blitz?:number|null;source?:string;asOf?:string}|null; rank?: number | null; points?: number | null; public?: boolean }
+type Player = { name: string; fideId?: string; aicfId?: string; sex?: string; title?: string; rating?: number | null; ratingKind?: string; club?: string; category?: string; group?: string; ratings?: {standard?:number|null;rapid?:number|null;blitz?:number|null;source?:string;asOf?:string}|null; rank?: number | null; points?: number | null; public?: boolean }
 async function api(path: string, options: RequestInit = {}) {
   const response = await fetch(path, { ...options, headers: { 'content-type': 'application/json', ...options.headers } })
   const body = await response.json().catch(() => ({}))
@@ -41,34 +41,211 @@ export function TournamentIndex({ events }: { events: Tournament[] }) {
     <div className="mt-10 rounded bg-night p-6 text-paper md:p-8"><h2 className="font-display text-2xl font-bold">New to tournament chess?</h2><p className="mt-2 max-w-2xl text-mist">Check the age categories and reporting time before entering. If you are unsure which section fits, contact the organiser listed on the event page.</p></div>
   </div>
 }
+function ageAtCutoff(dateOfBirth: string, cutoff: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateOfBirth)
+  if (!match) return ''
+  const [, yearText, monthText, dayText] = match
+  const year = Number(yearText), month = Number(monthText), day = Number(dayText)
+  const dob = new Date(Date.UTC(year, month - 1, day))
+  if (dob.getUTCFullYear() !== year || dob.getUTCMonth() !== month - 1 || dob.getUTCDate() !== day) return ''
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(cutoff)).map(part => [part.type, part.value]))
+  const cutoffYear = Number(parts.year), cutoffMonth = Number(parts.month), cutoffDay = Number(parts.day)
+  if (dob.getTime() > Date.UTC(cutoffYear, cutoffMonth - 1, cutoffDay)) return ''
+  return cutoffYear - year - (cutoffMonth < month || (cutoffMonth === month && cutoffDay < day) ? 1 : 0)
+}
 function Registration({ event, refresh }: { event: Tournament; refresh: () => void }) {
-  const [form, setForm] = useState({ playerName:'', age:'', categoryName:'', ageGroup:'', phone:'', fideId:'', guardianApproved:false, publicOptIn:false, publicName:'', publicShowFide:false, publicShowClub:false })
-  const [entry, setEntry] = useState<any>(null); const [utr, setUtr] = useState(''); const [proof, setProof] = useState<File|null>(null); const [message, setMessage] = useState(''); const [busy, setBusy] = useState(false);const [step,setStep]=useState<'details'|'review'>('details');const [paymentSubmitted,setPaymentSubmitted]=useState(false)
+  const [form, setForm] = useState({ playerName: '', dateOfBirth: '', age: '', categoryName: '', ageGroup: '', phone: '', fideId: '', aicfId: '', address: '', sex: '', guardianApproved: false, publicOptIn: true, publicName: '', publicShowFide: false, publicShowClub: false })
+  const [entry, setEntry] = useState<any>(null)
+  const [utr, setUtr] = useState('')
+  const [proof, setProof] = useState<File | null>(null)
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [step, setStep] = useState<'details' | 'review'>('details')
+  const [paymentSubmitted, setPaymentSubmitted] = useState(false)
   const minor = Number(form.age) < 18
-  const selectedCategory=event.categories.find(category=>category.name===form.categoryName)
-  async function createEntry() {setBusy(true); setMessage(''); try { const key = crypto.randomUUID(); const bytes=crypto.getRandomValues(new Uint8Array(32));const token=btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); const result = await api(`/api/events/${event.slug}/registrations`,{method:'POST',body:JSON.stringify({...form,ageAtCutoff:Number(form.age),submissionKey:key,statusToken:token})}); setEntry({...result,statusLabel:result.message}); refresh() } catch(error) { setMessage((error as Error).message) } finally { setBusy(false) } }
-  function submit(e:React.FormEvent){e.preventDefault();if(step==='details'){setStep('review');return}void createEntry()}
-  async function payment(e: React.FormEvent) { e.preventDefault(); if (!entry) return; setBusy(true); try { if (utr) {const result=await api(`/api/registration-status/${entry.statusToken}/payment`,{method:'POST',body:JSON.stringify({utr})});if(result.warning)setMessage(result.warning)} if (proof) { const dataBase64=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]||'');reader.onerror=()=>reject(Error('Could not read screenshot'));reader.readAsDataURL(proof)}); await api(`/api/registration-status/${entry.statusToken}/proof`,{method:'POST',body:JSON.stringify({dataBase64,mimeType:proof.type})}) } setPaymentSubmitted(true);setMessage(old=>old||'Payment details submitted for organiser review. Save your private status link.'); } catch(error) { setMessage((error as Error).message) } finally { setBusy(false) } }
-  if (entry) return <section className="rounded border border-rule bg-white p-5 md:p-7"><h2 className="font-display text-2xl font-bold">Entry received</h2><p className="mt-2">Reference <strong>{entry.reference}</strong> · {entry.statusLabel}</p><p className="mt-2 text-muted">Keep this private status link to check your entry or correct payment details.</p><a className="mt-3 inline-block font-semibold underline" href={`/registration-status/${entry.statusToken}`}>Open private entry status</a>{entry.eligibilityReview&&<p className="mt-4 rounded bg-surface p-3">The organiser must confirm the age eligibility before payment. Do not pay yet.</p>}{paymentSubmitted&&<p className="mt-4 rounded bg-surface p-3">Payment under review. Do not make a second payment.</p>}{entry.payment && !entry.eligibilityReview && !paymentSubmitted && <><div className="mt-5 grid gap-5 border-t border-rule pt-5 sm:grid-cols-[180px_1fr]"><img src={entry.payment.qrUrl} alt="Tournament UPI payment QR" className="w-full max-w-[180px] rounded border border-rule"/><div><h3 className="font-bold">Pay {money(entry.payment.amount)} to {entry.payment.payeeName}</h3><p className="mt-1">UPI ID: <strong>{entry.payment.upiId}</strong></p><div className="mt-3 flex flex-wrap gap-3"><a className="font-semibold underline" href={`upi://pay?pa=${encodeURIComponent(entry.payment.upiId)}&pn=${encodeURIComponent(entry.payment.payeeName)}&am=${entry.payment.amount}&cu=INR&tn=${encodeURIComponent(entry.reference)}`}>Open UPI app ↗</a><button type="button" className="font-semibold underline" onClick={()=>navigator.clipboard?.writeText(entry.payment.upiId)}>Copy UPI ID</button></div><p className="mt-2 text-sm text-muted">Verify the payee and amount in your UPI app before paying. Do not pay again if you already completed the transaction.</p></div></div><form onSubmit={payment} className="mt-5 grid gap-4 border-t border-rule pt-5"><label className="text-sm font-bold">UPI transaction reference (UTR)<input className={input} value={utr} onChange={e=>setUtr(e.target.value)} autoComplete="off" maxLength={50} required/></label><label className="text-sm font-bold">Optional payment screenshot<input className={input} type="file" accept="image/png,image/jpeg" onChange={e=>setProof(e.target.files?.[0]||null)}/><span className="mt-1 block text-xs font-normal text-muted">Stored privately for the organiser. Never upload a screenshot containing unrelated account details. Submit the UTR first.</span></label><button className={`${button} w-fit`} disabled={busy||!utr}>Submit payment details</button></form></>}{message&&<p role="status" className="mt-3 font-semibold">{message}</p>}</section>
-  if(step==='review')return <section className="rounded border border-rule bg-white p-5 md:p-7"><h2 className="font-display text-2xl font-bold">Review your entry</h2><p className="mt-1 text-muted">Check the details and fee before submitting. Use Edit to return to the form.</p><dl className="mt-4 divide-y divide-rule border-y border-rule">{[['Player',form.playerName],['Category',`${form.categoryName} · ${form.ageGroup}`],['Age at eligibility cutoff',form.age],['Guardian / player phone',form.phone],['FIDE ID',form.fideId||'Not supplied'],['Event',event.name],['Date',date(event.starts)],['Entry fee',money(event.fee)]].map(([label,value])=><div key={label} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 py-3 text-sm"><dt className="text-muted">{label}</dt><dd className="font-semibold">{value}</dd></div>)}</dl><div className="mt-5 flex flex-wrap gap-3"><button type="button" className={button} onClick={()=>setStep('details')}>Edit details</button><button type="button" className="min-h-11 rounded border border-evergreen px-4 font-bold" disabled={busy} onClick={()=>void createEntry()}>{busy?'Submitting…':'Confirm and submit entry'}</button></div>{message&&<p role="alert" className="mt-3 font-semibold text-terracotta">{message}</p>}</section>
-  return <form id="registration" onSubmit={submit} className="rounded border border-rule bg-white p-5 md:p-7"><h2 className="font-display text-2xl font-bold">Enter this tournament</h2><p className="mt-1 text-muted">{money(event.fee)} entry fee{event.capacity!=null?` · ${event.spotsRemaining} places remaining`:''}</p><div className="mt-5 grid gap-4 sm:grid-cols-2"><label className="text-sm font-bold">Player’s full name<input required minLength={2} className={input} value={form.playerName} onChange={e=>setForm({...form,playerName:e.target.value})}/></label><label className="text-sm font-bold">Age on eligibility date<input required type="number" min="4" max="120" className={input} value={form.age} onChange={e=>setForm({...form,age:e.target.value})}/></label><label className="text-sm font-bold">Category<select required className={input} value={form.categoryName} onChange={e=>setForm({...form,categoryName:e.target.value,ageGroup:''})}><option value="">Choose category</option>{event.categories.map(category=><option key={category.name}>{category.name}</option>)}</select></label><label className="text-sm font-bold">Age group<select required className={input} value={form.ageGroup} onChange={e=>setForm({...form,ageGroup:e.target.value})}><option value="">Choose age group</option>{(selectedCategory?.ages||[]).map(age=><option key={age}>{age}</option>)}</select></label><label className="text-sm font-bold">Parent / guardian mobile for a minor; player phone for an adult<input required type="tel" autoComplete="tel" className={input} value={form.phone} onChange={e=>setForm({...form,phone:e.target.value})}/></label><label className="text-sm font-bold">FIDE ID (optional)<input className={input} value={form.fideId} onChange={e=>setForm({...form,fideId:e.target.value})}/></label></div>
-    {minor&&<label className="mt-4 flex gap-3 text-sm"><input required type="checkbox" checked={form.guardianApproved} onChange={e=>setForm({...form,guardianApproved:e.target.checked})}/>Parent or guardian confirms they approve this entry and these details.</label>}
-    <fieldset className="mt-5 border-t border-rule pt-4"><legend className="font-bold">Public player list (optional)</legend><label className="mt-3 flex gap-3 text-sm"><input type="checkbox" checked={form.publicOptIn} onChange={e=>setForm({...form,publicOptIn:e.target.checked})}/>Show the player’s chosen display name in the public list.</label>{form.publicOptIn&&<><label className="mt-3 block text-sm font-bold">Public display name<input className={input} value={form.publicName} onChange={e=>setForm({...form,publicName:e.target.value})}/></label><label className="mt-3 flex gap-3 text-sm"><input type="checkbox" checked={form.publicShowFide} onChange={e=>setForm({...form,publicShowFide:e.target.checked})}/>Also show FIDE ID</label><label className="mt-2 flex gap-3 text-sm"><input type="checkbox" checked={form.publicShowClub} onChange={e=>setForm({...form,publicShowClub:e.target.checked})}/>Also show club</label></>}</fieldset>
-    <label className="mt-5 flex gap-3 text-sm"><input required type="checkbox"/>I confirm these details are accurate and agree to the event rules.</label><button className={`${button} mt-5`} disabled={busy||!event.registrationOpen}>{busy?'Submitting…':'Review entry'}</button>{message&&<p role="alert" className="mt-3 font-semibold text-terracotta">{message}</p>}<p className="mt-3 text-xs text-muted">Your phone, entry record, transaction reference and payment proof stay private. The organiser can correct or delete personal details.</p></form>
+  const selectedCategory = event.categories.find(category => category.name === form.categoryName)
+  const cutoff = event.eligibilityCutoff || event.starts
+  const cutoffDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(cutoff))
+
+  async function createEntry() {
+    setBusy(true)
+    setMessage('')
+    try {
+      const key = crypto.randomUUID()
+      const bytes = crypto.getRandomValues(new Uint8Array(32))
+      const token = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+      const result = await api(`/api/events/${event.slug}/registrations`, { method: 'POST', body: JSON.stringify({ ...form, ageAtCutoff: Number(form.age), submissionKey: key, statusToken: token }) })
+      setEntry({ ...result, statusLabel: result.message })
+      refresh()
+    } catch (error) {
+      setMessage((error as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+  function submit(e: React.FormEvent) {
+    e.preventDefault()
+    if (step === 'details') { setStep('review'); return }
+    void createEntry()
+  }
+  async function payment(e: React.FormEvent) {
+    e.preventDefault()
+    if (!entry) return
+    setBusy(true)
+    try {
+      if (utr) {
+        const result = await api(`/api/registration-status/${entry.statusToken}/payment`, { method: 'POST', body: JSON.stringify({ utr }) })
+        if (result.warning) setMessage(result.warning)
+      }
+      if (proof) {
+        const dataBase64 = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader()
+          reader.onload = () => resolve(String(reader.result).split(',')[1] || '')
+          reader.onerror = () => reject(Error('Could not read screenshot'))
+          reader.readAsDataURL(proof)
+        })
+        await api(`/api/registration-status/${entry.statusToken}/proof`, { method: 'POST', body: JSON.stringify({ dataBase64, mimeType: proof.type }) })
+      }
+      setPaymentSubmitted(true)
+      setMessage(old => old || 'Payment details submitted for organiser review. Save your private status link.')
+    } catch (error) {
+      setMessage((error as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (entry) return <section className="rounded border border-rule bg-white p-5 md:p-7">
+    <h2 className="font-display text-2xl font-bold">Entry received</h2>
+    <p className="mt-2">Reference <strong>{entry.reference}</strong> ? {entry.statusLabel}</p>
+    <p className="mt-2 text-muted">Keep this private status link to check your entry or correct payment details.</p>
+    <a className="mt-3 inline-block font-semibold underline" href={`/registration-status/${entry.statusToken}`}>Open private entry status</a>
+    {entry.eligibilityReview && <p className="mt-4 rounded bg-surface p-3">The organiser must confirm age eligibility before payment. Do not pay yet.</p>}
+    {paymentSubmitted && <p className="mt-4 rounded bg-surface p-3">Payment under review. Do not make a second payment.</p>}
+    {entry.payment && !entry.eligibilityReview && !paymentSubmitted && <>
+      <div className="mt-5 grid gap-5 border-t border-rule pt-5 sm:grid-cols-[180px_1fr]">
+        <img src={entry.payment.qrUrl} alt="Tournament UPI payment QR" className="w-full max-w-[180px] rounded border border-rule" />
+        <div><h3 className="font-bold">Pay {money(entry.payment.amount)} to {entry.payment.payeeName}</h3><p className="mt-1">UPI ID: <strong>{entry.payment.upiId}</strong></p><div className="mt-3 flex flex-wrap gap-3"><a className="font-semibold underline" href={`upi://pay?pa=${encodeURIComponent(entry.payment.upiId)}&pn=${encodeURIComponent(entry.payment.payeeName)}&am=${entry.payment.amount}&cu=INR&tn=${encodeURIComponent(entry.reference)}`}>Open UPI app</a><button type="button" className="font-semibold underline" onClick={() => navigator.clipboard?.writeText(entry.payment.upiId)}>Copy UPI ID</button></div><p className="mt-2 text-sm text-muted">Verify the payee and amount in your UPI app before paying.</p></div>
+      </div>
+      <form onSubmit={payment} className="mt-5 grid gap-4 border-t border-rule pt-5">
+        <label className="text-sm font-bold">UPI transaction reference (UTR)<input className={input} value={utr} onChange={e => setUtr(e.target.value)} autoComplete="off" maxLength={50} required /></label>
+        <label className="text-sm font-bold">Optional payment screenshot<input className={input} type="file" accept="image/png,image/jpeg" onChange={e => setProof(e.target.files?.[0] || null)} /><span className="mt-1 block text-xs font-normal text-muted">Stored privately for the organiser.</span></label>
+        <button className={`${button} w-fit`} disabled={busy || !utr}>Submit payment details</button>
+      </form>
+    </>}
+    {message && <p role="status" className="mt-3 font-semibold">{message}</p>}
+  </section>
+
+  if (step === 'review') return <section className="rounded border border-rule bg-white p-5 md:p-7">
+    <h2 className="font-display text-2xl font-bold">Review your entry</h2>
+    <p className="mt-1 text-muted">Check the details and fee before submitting. Use Edit to return to the form.</p>
+    <dl className="mt-4 divide-y divide-rule border-y border-rule">{[['Player', form.playerName], ['Date of birth', form.dateOfBirth], ['Category', `${form.categoryName} ? ${form.ageGroup}`], ['Age at eligibility cutoff', form.age], ['Mobile', form.phone], ['FIDE ID', form.fideId || 'Not supplied'], ['AICF ID', form.aicfId || 'Not supplied'], ['Sex', form.sex || 'Not supplied'], ['Address', form.address || 'Not supplied'], ['Event', event.name], ['Date', date(event.starts)], ['Entry fee', money(event.fee)]].map(([label, value]) => <div key={label} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 py-3 text-sm"><dt className="text-muted">{label}</dt><dd className="font-semibold">{value}</dd></div>)}</dl>
+    <div className="mt-5 flex flex-wrap gap-3"><button type="button" className={button} onClick={() => setStep('details')}>Edit details</button><button type="button" className="min-h-11 rounded border border-evergreen px-4 font-bold" disabled={busy} onClick={() => void createEntry()}>{busy ? 'Submitting?' : 'Confirm and submit entry'}</button></div>
+    {message && <p role="alert" className="mt-3 font-semibold text-terracotta">{message}</p>}
+  </section>
+
+  return <form id="registration" onSubmit={submit} className="rounded border border-rule bg-white p-5 md:p-7">
+    <h2 className="font-display text-2xl font-bold">Enter this tournament</h2>
+    <p className="mt-1 text-muted">{money(event.fee)} entry fee{event.capacity != null ? ` ? ${event.spotsRemaining} places remaining` : ''}. DOB, mobile, and address stay private to the organiser.</p>
+    <div className="mt-5 grid gap-4 sm:grid-cols-2">
+      <label className="text-sm font-bold">Player name<input required minLength={2} className={input} value={form.playerName} onChange={e => setForm({ ...form, playerName: e.target.value })} /></label>
+      <label className="text-sm font-bold">Date of birth<input required type="date" min="1900-01-01" max={cutoffDate} className={input} value={form.dateOfBirth} onChange={e => { const value = e.target.value; const age = ageAtCutoff(value, cutoff); setForm({ ...form, dateOfBirth: value, age: age === '' ? '' : String(age) }) }} /></label>
+      <label className="text-sm font-bold">Category<select required className={input} value={form.categoryName} onChange={e => setForm({ ...form, categoryName: e.target.value, ageGroup: '' })}><option value="">Choose category</option>{event.categories.map(category => <option key={category.name}>{category.name}</option>)}</select></label>
+      <label className="text-sm font-bold">Age group<select required className={input} value={form.ageGroup} onChange={e => setForm({ ...form, ageGroup: e.target.value })}><option value="">Choose age group</option>{(selectedCategory?.ages || []).map(age => <option key={age}>{age}</option>)}</select></label>
+      <label className="text-sm font-bold">Parent or guardian mobile for a minor; player mobile for an adult<input required type="tel" autoComplete="tel" className={input} value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} /></label>
+      <label className="text-sm font-bold">FIDE ID (optional)<input className={input} value={form.fideId} onChange={e => setForm({ ...form, fideId: e.target.value })} /></label>
+      <label className="text-sm font-bold">AICF ID (optional)<input className={input} value={form.aicfId} onChange={e => setForm({ ...form, aicfId: e.target.value })} /></label>
+      <label className="text-sm font-bold">Sex (optional)<select className={input} value={form.sex} onChange={e => setForm({ ...form, sex: e.target.value })}><option value="">Choose if you want</option><option value="male">Male</option><option value="female">Female</option><option value="prefer not to say">Prefer not to say</option></select></label>
+      <label className="text-sm font-bold sm:col-span-2">Address (private)<textarea className={input} rows={2} value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} /></label>
+    </div>
+    {minor && <label className="mt-4 flex gap-3 text-sm"><input required type="checkbox" checked={form.guardianApproved} onChange={e => setForm({ ...form, guardianApproved: e.target.checked })} />Parent or guardian approves this entry.</label>}
+    <fieldset className="mt-5 border-t border-rule pt-4"><legend className="font-bold">Public player list</legend><label className="mt-3 flex gap-3 text-sm"><input type="checkbox" checked={form.publicOptIn} onChange={e => setForm({ ...form, publicOptIn: e.target.checked })} />Show the player's chosen name, sex, and provided FIDE or AICF ID publicly after payment is confirmed.</label>{form.publicOptIn && <label className="mt-3 block text-sm font-bold">Public display name<input required minLength={2} className={input} value={form.publicName || form.playerName} onChange={e => setForm({ ...form, publicName: e.target.value })} /></label>}</fieldset>
+    <label className="mt-5 flex gap-3 text-sm"><input required type="checkbox" />I confirm these details are accurate and agree to the event rules.</label>
+    <button className={`${button} mt-5`} disabled={busy || !event.registrationOpen}>{busy ? 'Submitting?' : 'Review entry'}</button>
+    {message && <p role="alert" className="mt-3 font-semibold text-terracotta">{message}</p>}
+  </form>
 }
 function EventDetail({ event, players }: { event: Tournament; players: Player[] }) {
-  const [tab,setTab]=useState<'players'|'results'>('players')
-  return <div className={`${wrap} py-8 md:py-12`}><a href="/tournaments" className="text-sm font-semibold underline">← All tournaments</a><div className="mt-5 grid gap-8 lg:grid-cols-[1fr_380px]"><div><p className="text-sm font-bold uppercase tracking-wide text-terracotta">{status(event)}{event.confirmedCount?` · ${event.confirmedCount} confirmed`:''}</p><h1 className="mt-2 font-display text-4xl font-bold tracking-tight md:text-6xl">{event.name}</h1><p className="mt-4 text-xl">{date(event.starts)}</p><p className="mt-2 text-muted">{event.venue}{event.details?.city?` · ${event.details.city}`:''}{event.directionsUrl&&<> · <a className="font-semibold underline" href={event.directionsUrl} target="_blank" rel="noreferrer">Directions ↗</a></>}</p><p className="mt-5 max-w-3xl leading-relaxed text-muted">{event.occasion}</p><div className="mt-7 grid gap-4 border-y border-rule py-5 sm:grid-cols-2"><Info label="Reporting time">{new Intl.DateTimeFormat('en-IN',{hour:'numeric',minute:'2-digit',hour12:true,timeZone:'Asia/Kolkata'}).format(new Date(event.starts))} IST</Info>{event.details?.firstRoundAt&&<Info label="First round">{dt(event.details.firstRoundAt)}</Info>}{event.registrationDeadline&&<Info label="Registration deadline">{dt(event.registrationDeadline)}</Info>}{event.details?.format&&<Info label="Format">{event.details.format}</Info>}{event.details?.rounds&&<Info label="Rounds">{event.details.rounds}</Info>}{event.details?.timeControl&&<Info label="Time control">{event.details.timeControl}</Info>}{event.eligibilityCutoff&&<Info label="Age eligibility date">{date(event.eligibilityCutoff)}</Info>}</div><button type="button" className="mt-4 font-semibold underline" onClick={()=>navigator.clipboard?.writeText(location.href)}>Copy event link</button>
-    <section className="mt-7"><h2 className="font-display text-2xl font-bold">Categories</h2><div className="mt-3 grid gap-3 sm:grid-cols-2">{event.categories.map(category=><div key={category.name} className="rounded border border-rule p-4"><h3 className="font-bold">{category.name}</h3><p className="mt-1 text-muted">{category.ages.join(', ')}</p>{category.ageRules?.map(rule=><p key={rule.label} className="mt-2 text-sm">{rule.label}{rule.minAge!=null||rule.maxAge!=null?` · ${rule.minAge??'—'}–${rule.maxAge??'—'} years`:''}</p>)}</div>)}</div></section>
-    {event.details?.eligibilityRules&&<TextSection title="Eligibility">{event.details.eligibilityRules}</TextSection>}{event.details?.prizes&&<TextSection title="Prizes">{event.details.prizes}</TextSection>}{event.details?.rules&&<TextSection title="Rules and event information">{event.details.rules}</TextSection>}{event.brochureUrl&&<a href={event.brochureUrl} target="_blank" rel="noreferrer" className="mt-5 inline-block font-bold underline">Download tournament brochure ↗</a>}
-    <div className="mt-10 border-t border-rule pt-5"><div className="flex gap-2"><button className={`min-h-11 px-4 font-bold ${tab==='players'?'border-b-2 border-evergreen':''}`} onClick={()=>setTab('players')}>Player list</button><button className={`min-h-11 px-4 font-bold ${tab==='results'?'border-b-2 border-evergreen':''}`} onClick={()=>setTab('results')}>Results</button></div>{tab==='players'?<Players players={players}/>:<Results event={event}/>}</div></div>
-    <aside className="h-fit rounded bg-night p-6 text-paper lg:sticky lg:top-5"><p className="text-sm font-bold text-mist">Tournament entry</p><p className="mt-3 font-display text-4xl font-bold text-gold">{money(event.fee)}</p><p className="text-sm text-mist">per player · {event.capacity!=null?`${event.spotsRemaining} places remaining`:'no published capacity limit'}</p><p className="mt-4 border-t border-white/20 pt-4 text-sm">{event.registrationDeadline?`Entries close ${dt(event.registrationDeadline)}.`:'Check the category rules before entering.'}</p>{event.registrationMode==='native'&&event.registrationOpen&&<a href="#registration" className={`${button} mt-5 w-full`}>Enter tournament</a>}{event.registrationMode==='external'&&event.registrationOpen&&event.registrationUrl&&<a href={event.registrationUrl} target="_blank" rel="noreferrer" className={`${button} mt-5 w-full`}>Open official entry form ↗</a>}{event.registrationMode==='enquiry'&&event.contact&&<a href={`tel:${event.contact.replace(/[^+\d]/g,'')}`} className={`${button} mt-5 w-full`}>Contact organiser</a>}{event.contact&&<p className="mt-4 text-xs text-mist">Organiser contact: {event.contact}</p>}</aside>
-    {event.registrationMode==='native'&&event.registrationOpen&&<div className="lg:col-span-2"><Registration event={event} refresh={()=>{}}/></div>}</div></div>
+  const [tab, setTab] = useState<'players' | 'results'>('players')
+  const registerHref = event.registrationMode === 'native' && event.registrationOpen
+    ? '#registration'
+    : event.registrationMode === 'external' && event.registrationOpen
+      ? event.registrationUrl
+      : event.registrationMode === 'enquiry' && event.contact
+        ? `tel:${event.contact.replace(/[^+\d]/g, '')}`
+        : ''
+  const registerLabel = event.registrationMode === 'external' ? 'Register' : event.registrationMode === 'enquiry' ? 'Contact to register' : 'Register'
+
+  return <div className={`${wrap} py-8 md:py-12`}>
+    <a href="/tournaments" className="text-sm font-semibold underline">Back to tournaments</a>
+    <div className="mt-5 grid gap-8 lg:grid-cols-[220px_minmax(0,1fr)]">
+      <aside className="h-fit rounded border border-rule bg-night p-5 text-paper lg:sticky lg:top-5" aria-label="Tournament options">
+        <h2 className="font-display text-lg font-bold">Tournament options</h2>
+        <div className="mt-4 grid gap-3">
+          {event.brochureUrl
+            ? <a href={event.brochureUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center justify-center rounded border border-paper/40 px-4 font-semibold hover:bg-white/10">Brochure PDF</a>
+            : <span aria-disabled="true" className="inline-flex min-h-11 items-center justify-center rounded border border-paper/20 px-4 text-sm text-mist">Brochure unavailable</span>}
+          {registerHref
+            ? <a href={registerHref} target={event.registrationMode === 'external' ? '_blank' : undefined} rel={event.registrationMode === 'external' ? 'noreferrer' : undefined} className={button}>{registerLabel}</a>
+            : <span aria-disabled="true" className="inline-flex min-h-11 items-center justify-center rounded bg-paper/10 px-4 text-sm text-mist">Registration closed</span>}
+        </div>
+        <p className="mt-5 font-display text-3xl font-bold text-gold">{money(event.fee)}</p>
+        <p className="mt-1 text-sm text-mist">Entry fee per player</p>
+        {event.registrationDeadline && <p className="mt-4 border-t border-white/20 pt-4 text-sm">Entries close {dt(event.registrationDeadline)}.</p>}
+        {event.contact && <p className="mt-4 text-xs text-mist">Organiser contact: {event.contact}</p>}
+      </aside>
+
+      <main className="min-w-0">
+        <p className="text-sm font-bold uppercase tracking-wide text-terracotta">{status(event)}{event.confirmedCount ? ` ? ${event.confirmedCount} players` : ''}</p>
+        <h1 className="mt-2 font-display text-4xl font-bold tracking-tight md:text-6xl">{event.name}</h1>
+        <p className="mt-4 text-xl">{date(event.starts)}</p>
+        <p className="mt-2 text-muted">{event.venue}{event.details?.city ? ` ? ${event.details.city}` : ''}{event.directionsUrl && <> ? <a className="font-semibold underline" href={event.directionsUrl} target="_blank" rel="noreferrer">Directions</a></>}</p>
+        {event.occasion && <p className="mt-5 max-w-3xl leading-relaxed text-muted">{event.occasion}</p>}
+        <div className="mt-7 grid gap-4 border-y border-rule py-5 sm:grid-cols-2">
+          <Info label="Reporting time">{new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }).format(new Date(event.starts))} IST</Info>
+          {event.details?.firstRoundAt && <Info label="First round">{dt(event.details.firstRoundAt)}</Info>}
+          {event.registrationDeadline && <Info label="Registration deadline">{dt(event.registrationDeadline)}</Info>}
+          {event.details?.format && <Info label="Format">{event.details.format}</Info>}
+          {event.details?.rounds && <Info label="Rounds">{event.details.rounds}</Info>}
+          {event.details?.timeControl && <Info label="Time control">{event.details.timeControl}</Info>}
+          {event.eligibilityCutoff && <Info label="Age eligibility date">{date(event.eligibilityCutoff)}</Info>}
+        </div>
+        <button type="button" className="mt-4 font-semibold underline" onClick={() => navigator.clipboard?.writeText(location.href)}>Copy event link</button>
+        <section className="mt-7">
+          <h2 className="font-display text-2xl font-bold">Categories</h2>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            {event.categories.map(category => <div key={category.name} className="rounded border border-rule p-4"><h3 className="font-bold">{category.name}</h3><p className="mt-1 text-muted">{category.ages.join(', ')}</p>{category.ageRules?.map(rule => <p key={rule.label} className="mt-2 text-sm">{rule.label}{rule.minAge != null || rule.maxAge != null ? ` ? ${rule.minAge ?? '?'}?${rule.maxAge ?? '?'} years` : ''}</p>)}</div>)}
+          </div>
+        </section>
+        {event.details?.eligibilityRules && <TextSection title="Eligibility">{event.details.eligibilityRules}</TextSection>}
+        {event.details?.prizes && <TextSection title="Prizes">{event.details.prizes}</TextSection>}
+        {event.details?.rules && <TextSection title="Rules and event information">{event.details.rules}</TextSection>}
+        <div className="mt-10 border-t border-rule pt-5">
+          <div className="flex gap-2">
+            <button className={`min-h-11 px-4 font-bold ${tab === 'players' ? 'border-b-2 border-evergreen' : ''}`} onClick={() => setTab('players')}>Players ({players.length})</button>
+            <button className={`min-h-11 px-4 font-bold ${tab === 'results' ? 'border-b-2 border-evergreen' : ''}`} onClick={() => setTab('results')}>Results</button>
+          </div>
+          {tab === 'players' ? <Players players={players} /> : <Results event={event} />}
+        </div>
+        {event.registrationMode === 'native' && event.registrationOpen && <div className="mt-10" id="registration"><Registration event={event} refresh={() => {}} /></div>}
+      </main>
+    </div>
+  </div>
 }
 function Info({label,children}:{label:string;children:React.ReactNode}){return <div><dt className="text-xs font-bold uppercase tracking-wide text-terracotta">{label}</dt><dd className="mt-1">{children}</dd></div>}
 function TextSection({title,children}:{title:string;children:string}){return <section className="mt-6"><h2 className="font-display text-xl font-bold">{title}</h2><p className="mt-2 whitespace-pre-line leading-relaxed text-muted">{children}</p></section>}
 function ratingText(player:Player){if(player.rating!=null){const kind=player.ratingKind==='standard'||player.ratingKind==='classical'?'Standard · source-reported':player.ratingKind==='rapid'?'Rapid · source-reported':player.ratingKind==='blitz'?'Blitz · source-reported':player.ratingKind==='online-unknown'?'Online · Chess.com':player.ratingKind||'Source-reported';return `${player.rating} · ${kind}`}const values=[['Standard',player.ratings?.standard],['Rapid',player.ratings?.rapid],['Blitz',player.ratings?.blitz]].filter(([,value])=>value!=null).map(([label,value])=>`${value} ${label}`);return values.length?`${values.join(' · ')}${player.ratings?.source?` · ${player.ratings.source}`:''}`:'Unrated / unknown'}
-function Players({players}:{players:Player[]}){const [search,setSearch]=useState('');const filtered=players.filter(p=>`${p.name} ${p.group||p.category||''} ${p.club||''}`.toLowerCase().includes(search.toLowerCase()));return <div className="mt-4"><label className="block max-w-sm text-sm font-bold">Find a player<input className={input} value={search} onChange={e=>setSearch(e.target.value)} placeholder="Name, category or club"/></label><div className="mt-3 overflow-x-auto"><table className="w-full min-w-[560px] border-collapse text-left text-sm"><thead><tr className="border-b border-rule text-muted"><th className="py-3 pr-3">Player</th><th className="py-3 pr-3">Category</th><th className="py-3 pr-3">Rating</th><th className="py-3 pr-3">Club</th></tr></thead><tbody>{filtered.map((p,i)=><tr key={`${p.name}-${i}`} className="border-b border-rule"><td className="py-3 pr-3 font-semibold">{p.rank?`${p.rank}. `:''}{p.name}{p.title?` (${p.title})`:''}{p.fideId&&<span className="block text-xs text-muted">FIDE ID {p.fideId}</span>}</td><td className="py-3 pr-3">{p.category||p.group||'—'}</td><td className="py-3 pr-3">{ratingText(p)}</td><td className="py-3 pr-3">{p.club||'—'}</td></tr>)}</tbody></table>{!filtered.length&&<p className="py-6 text-muted">{search?'No matching player.':'The organiser has not published a player list yet.'}</p>}</div></div>}
+function Players({ players }: { players: Player[] }) {
+  const [search, setSearch] = useState('')
+  const filtered = players.filter(player => `${player.name} ${player.group || player.category || ''} ${player.club || ''}`.toLowerCase().includes(search.toLowerCase()))
+  return <div className="mt-4">
+    <label className="block max-w-sm text-sm font-bold">Find a player<input className={input} value={search} onChange={e => setSearch(e.target.value)} placeholder="Name, category or club" /></label>
+    <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[720px] border-collapse text-left text-sm">
+      <thead><tr className="border-b border-rule text-muted"><th className="py-3 pr-3">Player</th><th className="py-3 pr-3">Category</th><th className="py-3 pr-3">Sex</th><th className="py-3 pr-3">FIDE ID</th><th className="py-3 pr-3">AICF ID</th><th className="py-3 pr-3">Rating</th><th className="py-3 pr-3">Club</th></tr></thead>
+      <tbody>{filtered.map((player, index) => <tr key={`${player.name}-${index}`} className="border-b border-rule"><td className="py-3 pr-3 font-semibold">{player.rank ? `${player.rank}. ` : ''}{player.name}{player.title ? ` (${player.title})` : ''}</td><td className="py-3 pr-3">{player.category || player.group || '—'}</td><td className="py-3 pr-3 capitalize">{player.sex || '—'}</td><td className="py-3 pr-3">{player.fideId || '—'}</td><td className="py-3 pr-3">{player.aicfId || '—'}</td><td className="py-3 pr-3">{ratingText(player)}</td><td className="py-3 pr-3">{player.club || '—'}</td></tr>)}</tbody>
+    </table>{!filtered.length && <p className="py-6 text-muted">{search ? 'No matching player.' : 'The organiser has not published a player list yet.'}</p>}</div>
+  </div>
+}
 function Results({event}:{event:Tournament}){const [group,setGroup]=useState('');const [round,setRound]=useState(0);const [data,setData]=useState<any>(null);useEffect(()=>{let active=true;const query=new URLSearchParams();if(group)query.set('group',group);if(round)query.set('round',String(round));void api(`/api/events/${event.slug}/results?${query}`).then(value=>{if(active){setData(value);if(!group&&value.selectedGroup)setGroup(value.selectedGroup);if(!round&&value.selectedRound)setRound(value.selectedRound)}}).catch(()=>{});return()=>{active=false}},[event.slug,group,round]);return <div className="mt-4">{event.results?.sources?.length?<div className="space-y-3">{event.results.sources.map((source,i)=><a key={i} href={source.url} target="_blank" rel="noreferrer" className="block rounded border border-rule p-4 font-semibold hover:bg-surface">{source.groupName} official results ↗<span className="mt-1 block text-xs font-normal text-muted">{source.last_success_at?`Last refreshed ${dt(source.last_success_at)}`:'Source link'}{source.provider==='chess.com'?' · Chess.com online ratings are separate from FIDE ratings':''}</span></a>)}</div>:null}{data?.groups?.length>0&&<div className="mt-5"><div className="flex flex-wrap gap-3"><label className="text-sm font-bold">Group<select className={input} value={data.selectedGroup} onChange={e=>{setGroup(e.target.value);setRound(0)}}>{data.groups.map((item:string)=><option key={item}>{item}</option>)}</select></label>{data.rounds?.length>0&&<label className="text-sm font-bold">Round<select className={input} value={data.selectedRound} onChange={e=>setRound(Number(e.target.value))}>{data.rounds.map((item:number)=><option key={item} value={item}>{item}</option>)}</select></label>}</div>{data.standings?.length>0&&<><h3 className="mt-5 font-display text-xl font-bold">Standings</h3><TableResults rows={data.standings}/></>}{data.pairings?.length>0&&<><h3 className="mt-5 font-display text-xl font-bold">Pairings · round {data.selectedRound}</h3><div className="mt-2 space-y-1">{data.pairings.map((pair: any,i:number)=><p key={i} className="border-b border-rule py-2 text-sm">Board {pair.board||i+1} · {pair.white} — {pair.black} · <strong>{pair.result||'Pending'}</strong></p>)}</div></>}</div>}{!data?.standings?.length&&!event.results?.sources?.length&&<p className="py-5 text-muted">Official standings will appear here when the organiser publishes results.</p>}</div>}
 function TableResults({rows}:{rows:any[]}){return <div className="mt-2 overflow-x-auto"><table className="w-full border-collapse text-left text-sm"><thead><tr className="border-b border-rule text-muted"><th className="py-2 pr-3">Rank</th><th className="py-2 pr-3">Player</th><th className="py-2">Points</th></tr></thead><tbody>{rows.map((row,i)=><tr key={`${row.name}-${i}`} className="border-b border-rule"><td className="py-2 pr-3">{row.rank||'—'}</td><td className="py-2 pr-3">{row.name}{row.fideId?` · FIDE ${row.fideId}`:''}</td><td>{row.points??'—'}</td></tr>)}</tbody></table></div>}
 export function TournamentRoute({ slug, events }: { slug: string; events: Tournament[] }) {
@@ -76,4 +253,24 @@ export function TournamentRoute({ slug, events }: { slug: string; events: Tourna
   useEffect(()=>{if(location.hash==='#registration')requestAnimationFrame(()=>document.getElementById('registration')?.scrollIntoView({behavior:'smooth',block:'start'}))},[slug,event?.registrationMode])
   return event?<EventDetail event={event} players={players}/>:<div className={`${wrap} py-16`}><h1 className="font-display text-3xl font-bold">Tournament unavailable</h1><p className="mt-2 text-muted">{error||'This event is not published.'}</p><a className="mt-4 inline-block font-bold underline" href="/tournaments">See all tournaments</a></div>
 }
-export function RegistrationStatus({token}:{token:string}) { const [data,setData]=useState<any>(null);const [error,setError]=useState('');const [utr,setUtr]=useState('');const [busy,setBusy]=useState(false);useEffect(()=>{void api(`/api/registration-status/${token}`).then(setData).catch(e=>setError((e as Error).message))},[token]);async function send(e:React.FormEvent){e.preventDefault();setBusy(true);setError('');try{setData(await api(`/api/registration-status/${token}/payment`,{method:'POST',body:JSON.stringify({utr})}));setUtr('')}catch(e){setError((e as Error).message)}finally{setBusy(false)}}return <div className={`${wrap} py-12`}><p className="text-sm font-bold uppercase text-terracotta">Private entry status</p><h1 className="mt-2 font-display text-4xl font-bold">Your tournament entry</h1>{data?<div className="mt-6 max-w-xl rounded border border-rule p-5"><p>Reference <strong>{data.reference}</strong></p><p className="mt-2">Status: <strong>{data.statusLabel}</strong></p><p className="mt-2">{data.message||'The organiser will update this private status after reviewing your entry.'}</p>{data.event&&<p className="mt-3 text-muted">{data.event.name}</p>}{data.status==='correction-requested'&&<form onSubmit={send} className="mt-5 border-t border-rule pt-4"><label className="text-sm font-bold">Corrected UPI transaction reference<input className={input} value={utr} onChange={e=>setUtr(e.target.value)} required maxLength={50}/></label><button className={`${button} mt-3`} disabled={busy}>{busy?'Submitting…':'Send corrected reference'}</button></form>}</div>:<p role="status" className="mt-5 text-muted">{error||'Loading private status…'}</p>}{error&&data&&<p role="alert" className="mt-3 font-semibold text-terracotta">{error}</p>}<p className="mt-5 text-xs text-muted">Anyone with this private link can view its entry status. Do not share it publicly.</p></div> }
+export function RegistrationStatus({ token }: { token: string }) {
+  const [data, setData] = useState<any>(null)
+  const [error, setError] = useState('')
+  const [utr, setUtr] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { void api(`/api/registration-status/${token}`).then(setData).catch(error => setError((error as Error).message)) }, [token])
+  async function send(e: React.FormEvent) {
+    e.preventDefault(); setBusy(true); setError('')
+    try { setData(await api(`/api/registration-status/${token}/payment`, { method: 'POST', body: JSON.stringify({ utr }) })); setUtr('') }
+    catch (error) { setError((error as Error).message) }
+    finally { setBusy(false) }
+  }
+  return <div className={`${wrap} py-12`}><p className="text-sm font-bold uppercase text-terracotta">Private entry status</p><h1 className="mt-2 font-display text-4xl font-bold">Your tournament entry</h1>
+    {data ? <div className="mt-6 max-w-xl rounded border border-rule p-5">
+      <p>Reference <strong>{data.reference}</strong></p><p className="mt-2">Status: <strong>{data.statusLabel}</strong></p><p className="mt-2">{data.message || 'The organiser will update this private status after reviewing your entry.'}</p>{data.event && <p className="mt-3 text-muted">{data.event.name}</p>}
+      {data.registration && <dl className="mt-5 grid grid-cols-2 gap-3 border-t border-rule pt-4 text-sm"><dt>Player</dt><dd>{data.registration.playerName}</dd><dt>Date of birth</dt><dd>{data.registration.dateOfBirth || '?'}</dd><dt>Age group</dt><dd>{data.registration.ageGroup}</dd><dt>Mobile</dt><dd>{data.registration.phone}</dd><dt>FIDE ID</dt><dd>{data.registration.fideId || '?'}</dd><dt>AICF ID</dt><dd>{data.registration.aicfId || '?'}</dd><dt>Sex</dt><dd>{data.registration.sex || '?'}</dd><dt>Address</dt><dd>{data.registration.address || '?'}</dd></dl>}
+      {data.status === 'correction-requested' && <form onSubmit={send} className="mt-5 border-t border-rule pt-4"><label className="text-sm font-bold">Corrected UPI transaction reference<input className={input} value={utr} onChange={e => setUtr(e.target.value)} required maxLength={50} /></label><button className={`${button} mt-3`} disabled={busy}>{busy ? 'Submitting?' : 'Send corrected reference'}</button></form>}
+    </div> : <p role="status" className="mt-5 text-muted">{error || 'Loading private status?'}</p>}
+    {error && data && <p role="alert" className="mt-3 font-semibold text-terracotta">{error}</p>}<p className="mt-5 text-xs text-muted">Anyone with this private link can view its entry status. Do not share it publicly.</p>
+  </div>
+}

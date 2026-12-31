@@ -79,7 +79,16 @@ function fromRow(row) {
   const payment = customQr
     ? { ...defaultPayment, ...storedPayment, qrMode: 'custom', qrUrl: `/api/events/${encodeURIComponent(row.slug)}/payment-qr` }
     : { ...defaultPayment, ...storedPayment, ...defaultPayment }
-  const results = JSON.parse(row.results_json || '{}')
+  const storedResults = JSON.parse(row.results_json || '{}')
+  const results = {
+    ...storedResults,
+    sources: Array.isArray(storedResults.sources) ? storedResults.sources.map(source => ({
+      groupName: source.groupName || source.group_name || '',
+      url: source.url || source.source_url || '',
+      provider: source.provider || '',
+      last_success_at: source.last_success_at || source.lastSuccessAt || '',
+    })) : [],
+  }
   return {
     id: row.id, slug: row.slug, name: row.name, occasion: row.occasion, starts: row.starts,
     venue: row.venue || undefined, directionsUrl: row.directions_url || undefined,
@@ -270,13 +279,14 @@ function activeCount(db, tournamentId, now = Date.now()) {
   return registrations + imported
 }
 function publicPlayers(db, tournamentId) {
-  const registrations = db.prepare("SELECT player_name,public_opt_in,public_name,title,standard_rating,rapid_rating,blitz_rating,rating_source,rating_as_of,age_group,public_show_fide,public_show_club,fide_id,club FROM registrations WHERE tournament_id=? AND status='confirmed' ORDER BY player_name COLLATE NOCASE LIMIT 1000").all(tournamentId)
+  const registrations = db.prepare("SELECT player_name,public_opt_in,public_name,title,standard_rating,rapid_rating,blitz_rating,rating_source,rating_as_of,age_group,public_show_fide,public_show_aicf,public_show_sex,public_show_club,fide_id,aicf_id,sex,club FROM registrations WHERE tournament_id=? AND status='confirmed' ORDER BY player_name COLLATE NOCASE LIMIT 1000").all(tournamentId)
   const imported = db.prepare("SELECT ip.name,ip.title,ip.rating,ip.rating_kind,ip.club,ip.fide_id,ip.category,ip.rank,ip.points,ip.tie_breaks_json,ip.public_show_fide,ip.public_show_club,ip.overrides_json FROM imported_players ip JOIN import_sources s ON s.id=ip.source_id WHERE s.tournament_id=? AND ip.status='confirmed' AND ip.linked_registration_id IS NULL ORDER BY ip.name COLLATE NOCASE LIMIT 1000").all(tournamentId)
   return [
     ...registrations.map((row, index) => ({
       id: `local-${index + 1}`, name: row.public_opt_in ? row.public_name || row.player_name : 'Private participant',
       private: !row.public_opt_in, group: row.age_group, title: row.public_opt_in ? row.title : '',
       fideId: row.public_opt_in && row.public_show_fide ? row.fide_id : '', club: row.public_opt_in && row.public_show_club ? row.club : '',
+      aicfId: row.public_opt_in && row.public_show_aicf ? row.aicf_id : '', sex: row.public_opt_in && row.public_show_sex ? row.sex : '',
       ratings: row.public_opt_in ? { standard: row.standard_rating, rapid: row.rapid_rating, blitz: row.blitz_rating, source: row.rating_source, asOf: row.rating_as_of } : null,
       rank: null, points: null, tieBreaks: [],
     })),
@@ -354,15 +364,31 @@ function requestRateLimit(req) {
   return true
 }
 
+function ageAtDateOfBirth(dateOfBirth, cutoff) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateOfBirth)
+  if (!match) return null
+  const [, yearText, monthText, dayText] = match
+  const year = Number(yearText), month = Number(monthText), day = Number(dayText)
+  const date = new Date(Date.UTC(year, month - 1, day))
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(cutoff))
+  const cutoffParts = Object.fromEntries(parts.map(part => [part.type, part.value]))
+  const cutoffYear = Number(cutoffParts.year), cutoffMonth = Number(cutoffParts.month), cutoffDay = Number(cutoffParts.day)
+  if (date.getTime() > Date.UTC(cutoffYear, cutoffMonth - 1, cutoffDay)) return null
+  return cutoffYear - year - (cutoffMonth < month || (cutoffMonth === month && cutoffDay < day) ? 1 : 0)
+}
+
 function registerNative(db, eventRow, input) {
   const event = fromRow(eventRow)
   if (!registrationIsOpen(event)) throw Object.assign(new Error('Registration is not open for this event.'), { statusCode: 409 })
   if (event.registrationMode !== 'native') throw Object.assign(new Error('This event is not using native registration.'), { statusCode: 409 })
   const playerName = String(input.playerName || '').trim().replace(/\s+/g, ' ')
-  const age = Number(input.ageAtCutoff)
+  const dateOfBirth = String(input.dateOfBirth || '').trim()
+  const age = dateOfBirth ? ageAtDateOfBirth(dateOfBirth, event.eligibilityCutoff || event.starts) : Number(input.ageAtCutoff)
   const ageGroup = String(input.ageGroup || '').trim()
   const group = event.categories.find(category => category.name === String(input.categoryName || '').trim())
   if (playerName.length < 2 || playerName.length > 80) throw new Error('Enter a player name between 2 and 80 characters.')
+  if (dateOfBirth && !Number.isInteger(age)) throw new Error('Enter a valid date of birth on or before the event eligibility date.')
   if (!Number.isInteger(age) || age < 0 || age > 120) throw new Error('Enter the player age at the stated eligibility cutoff.')
   if (!group || !group.ages.includes(ageGroup)) throw new Error('Choose an age group belonging to this tournament category.')
   const ageRule = group.ageRules?.find(rule => rule.label === ageGroup)
@@ -376,8 +402,13 @@ function registerNative(db, eventRow, input) {
   if (minor && input.guardianApproved !== true) throw new Error('A parent or guardian must approve this entry.')
   const fideId = String(input.fideId || '').replace(/\D/g, '')
   if (fideId && (fideId.length < 6 || fideId.length > 12)) throw new Error('Enter a valid FIDE ID or leave it blank.')
+  const aicfId = String(input.aicfId || '').trim().slice(0, 60)
+  const sex = ['male', 'female', 'prefer not to say'].includes(String(input.sex || '').toLowerCase()) ? String(input.sex).toLowerCase() : ''
+  const address = String(input.address || '').trim().slice(0, 500)
   const publicOptIn = input.publicOptIn === true
-  const showFideId = publicOptIn && input.publicShowFide === true && Boolean(fideId)
+  const showFideId = publicOptIn && Boolean(fideId)
+  const showAicfId = publicOptIn && Boolean(aicfId)
+  const showSex = publicOptIn && Boolean(sex) && sex !== 'prefer not to say'
   const showClub = publicOptIn && input.publicShowClub === true && Boolean(String(input.club || '').trim())
   const publicDisplayName = publicOptIn ? publicName(input.publicName || playerName) : ''
   if (publicOptIn && publicDisplayName.length < 2) throw new Error('Enter the display name or turn off public listing.')
@@ -403,8 +434,8 @@ function registerNative(db, eventRow, input) {
     const now = new Date()
     const reservedUntil = new Date(now.getTime() + 20 * 60 * 1000).toISOString()
     const reference = entryReference()
-    const inserted = db.prepare(`INSERT INTO registrations(tournament_id,reference,status,status_token_hash,submission_key,identity_key,player_name,age_at_cutoff,age_group,guardian_phone,fide_id,guardian_approved,public_opt_in,public_name,public_show_fide,public_show_club,eligibility_review,source_type,club,reserved_until,created_at,updated_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'native',?,?,?,?)`).run(event.id, reference, status, tokenHash, submissionKey, identityKey, playerName, age, ageGroup, phone, fideId, minor ? 1 : 0, publicOptIn ? 1 : 0, publicDisplayName, showFideId ? 1 : 0, showClub ? 1 : 0, eligibilityReview ? 1 : 0, String(input.club || '').trim().slice(0, 120), reservedUntil, now.toISOString(), now.toISOString())
+    const inserted = db.prepare(`INSERT INTO registrations(tournament_id,reference,status,status_token_hash,submission_key,identity_key,player_name,age_at_cutoff,age_group,guardian_phone,fide_id,date_of_birth,aicf_id,address,sex,guardian_approved,public_opt_in,public_name,public_show_fide,public_show_club,public_show_aicf,public_show_sex,eligibility_review,source_type,club,reserved_until,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'native',?,?,?,?)`).run(event.id, reference, status, tokenHash, submissionKey, identityKey, playerName, age, ageGroup, phone, fideId, dateOfBirth, aicfId, address, sex, minor ? 1 : 0, publicOptIn ? 1 : 0, publicDisplayName, showFideId ? 1 : 0, showClub ? 1 : 0, showAicfId ? 1 : 0, showSex ? 1 : 0, eligibilityReview ? 1 : 0, String(input.club || '').trim().slice(0, 120), reservedUntil, now.toISOString(), now.toISOString())
     const registrationId = Number(inserted.lastInsertRowid)
     if (!eligibilityReview) {
       db.prepare('INSERT INTO payments(registration_id,amount,method,status,created_at,updated_at) VALUES(?,?,?,?,?,?)')
@@ -426,8 +457,8 @@ function adminRegistration(db, registrationId) {
   const proof = payment?.proof_upload_id ? db.prepare("SELECT upload_key FROM uploads WHERE id=? AND kind='payment-proof' AND deleted_at=''").get(payment.proof_upload_id) : null
   return {
     id: row.id, tournamentId: row.tournament_id, eventName: db.prepare('SELECT name FROM tournaments WHERE id=?').get(row.tournament_id)?.name || '', reference: row.reference, status: row.status,
-    playerName: row.player_name, age: row.age_at_cutoff, ageGroup: row.age_group, phone: row.guardian_phone,
-    fideId: row.fide_id, guardianApproved: Boolean(row.guardian_approved), publicOptIn: Boolean(row.public_opt_in),
+    playerName: row.player_name, age: row.age_at_cutoff, dateOfBirth: row.date_of_birth, ageGroup: row.age_group, phone: row.guardian_phone,
+    fideId: row.fide_id, aicfId: row.aicf_id, address: row.address, sex: row.sex, guardianApproved: Boolean(row.guardian_approved), publicOptIn: Boolean(row.public_opt_in),
     publicName: row.public_name, publicShowFide: Boolean(row.public_show_fide), publicShowClub: Boolean(row.public_show_club),
     eligibilityReview: Boolean(row.eligibility_review), sourceType: row.source_type, club: row.club,
     title: row.title, ratings: { standard: row.standard_rating, rapid: row.rapid_rating, blitz: row.blitz_rating, source: row.rating_source, asOf: row.rating_as_of },
@@ -518,8 +549,8 @@ function persistImport(db, eventId, body, actor) {
     const source = db.prepare('SELECT id FROM import_sources WHERE tournament_id=? AND provider=? AND provider_id=? AND group_name=?').get(eventId,provider,providerId,groupName)
     let imported = 0, changed = 0
     const conflicts = []
-    const upsert = db.prepare(`INSERT INTO imported_players(source_id,external_key,name,fide_id,title,rating,rating_kind,club,category,rank,points,tie_breaks_json,status,source_updated_at,last_seen_at,payload_json)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'review',?,?,?) ON CONFLICT(source_id,external_key) DO UPDATE SET name=excluded.name,fide_id=CASE WHEN excluded.fide_id!='' THEN excluded.fide_id ELSE imported_players.fide_id END,title=CASE WHEN excluded.title!='' THEN excluded.title ELSE imported_players.title END,rating=COALESCE(excluded.rating,imported_players.rating),rating_kind=CASE WHEN excluded.rating IS NOT NULL THEN excluded.rating_kind ELSE imported_players.rating_kind END,club=CASE WHEN excluded.club!='' THEN excluded.club ELSE imported_players.club END,category=CASE WHEN excluded.category!='' THEN excluded.category ELSE imported_players.category END,rank=COALESCE(excluded.rank,imported_players.rank),points=COALESCE(excluded.points,imported_players.points),tie_breaks_json=CASE WHEN excluded.tie_breaks_json!='[]' THEN excluded.tie_breaks_json ELSE imported_players.tie_breaks_json END,source_updated_at=excluded.source_updated_at,last_seen_at=excluded.last_seen_at,payload_json=excluded.payload_json`)
+    const upsert = db.prepare(`INSERT INTO imported_players(source_id,external_key,name,fide_id,title,rating,rating_kind,club,category,rank,points,tie_breaks_json,status,public_show_fide,source_updated_at,last_seen_at,payload_json)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'confirmed',1,?,?,?) ON CONFLICT(source_id,external_key) DO UPDATE SET name=excluded.name,fide_id=CASE WHEN excluded.fide_id!='' THEN excluded.fide_id ELSE imported_players.fide_id END,title=CASE WHEN excluded.title!='' THEN excluded.title ELSE imported_players.title END,rating=COALESCE(excluded.rating,imported_players.rating),rating_kind=CASE WHEN excluded.rating IS NOT NULL THEN excluded.rating_kind ELSE imported_players.rating_kind END,club=CASE WHEN excluded.club!='' THEN excluded.club ELSE imported_players.club END,category=CASE WHEN excluded.category!='' THEN excluded.category ELSE imported_players.category END,rank=COALESCE(excluded.rank,imported_players.rank),points=COALESCE(excluded.points,imported_players.points),tie_breaks_json=CASE WHEN excluded.tie_breaks_json!='[]' THEN excluded.tie_breaks_json ELSE imported_players.tie_breaks_json END,status=CASE WHEN imported_players.status='ignored' THEN 'ignored' ELSE 'confirmed' END,public_show_fide=CASE WHEN excluded.fide_id!='' THEN 1 ELSE imported_players.public_show_fide END,source_updated_at=excluded.source_updated_at,last_seen_at=excluded.last_seen_at,payload_json=excluded.payload_json`)
     for (const player of players) {
       const previous = db.prepare('SELECT * FROM imported_players WHERE source_id=? AND external_key=?').get(source.id, player.externalKey)
       const match = player.fideId ? db.prepare("SELECT id,reference,player_name FROM registrations WHERE tournament_id=? AND fide_id=? AND status NOT IN ('withdrawn','rejected') LIMIT 2").all(eventId, player.fideId) : []
@@ -559,7 +590,7 @@ function persistImport(db, eventId, body, actor) {
     const conflictsJson = JSON.stringify(conflicts)
     db.prepare('INSERT INTO import_history(source_id,tournament_id,group_name,provider,source_url,outcome,imported_rows,changed_rows,conflicts_json,failures_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
       .run(source.id,eventId,groupName,provider,sourceUrl,conflicts.length ? 'imported-with-conflicts' : 'imported',imported,changed,conflictsJson,'[]',now)
-    const sourceRows = db.prepare('SELECT group_name,source_url,provider,last_success_at FROM import_sources WHERE tournament_id=? ORDER BY group_name').all(eventId)
+    const sourceRows = db.prepare('SELECT group_name,source_url,provider,last_success_at FROM import_sources WHERE tournament_id=? ORDER BY group_name').all(eventId).map(source => ({ groupName: source.group_name, url: source.source_url, provider: source.provider, last_success_at: source.last_success_at }))
     const existingResults = JSON.parse(event.results_json || '{}')
     db.prepare('UPDATE tournaments SET results_json=?,updated_at=? WHERE id=?').run(JSON.stringify({ ...existingResults, sources: sourceRows, lastUpdated: now, standingsAvailable: standings.length > 0 }), now, eventId)
     audit(db, actor, 'import-merged', 'tournament', eventId, '', {}, { source: provider, groupName, imported, changed, conflicts: conflicts.length })
@@ -676,7 +707,7 @@ export function tournamentApi(root) {
           const event = database().prepare('SELECT name,fee,starts,status FROM tournaments WHERE id=?').get(registration.tournament_id)
           if (!event) return json(res, 404, { error: 'Entry status unavailable.' })
           const paymentRecord = paymentByRegistration(database(), registration.id)
-          return json(res, 200, { ...statusForRegistration(registration, paymentRecord?.method), event: { name: event.name, starts: event.starts }, amount: paymentRecord?.amount ?? 0, paymentMethod: paymentRecord?.method ?? '' })
+          return json(res, 200, { ...statusForRegistration(registration, paymentRecord?.method), event: { name: event.name, starts: event.starts }, amount: paymentRecord?.amount ?? 0, paymentMethod: paymentRecord?.method ?? '', registration: { playerName: registration.player_name, age: registration.age_at_cutoff, dateOfBirth: registration.date_of_birth, ageGroup: registration.age_group, phone: registration.guardian_phone, fideId: registration.fide_id, aicfId: registration.aicf_id, address: registration.address, sex: registration.sex } })
         }
         if (statusMatch && method === 'POST' && statusMatch[2] === 'payment') {
           const registration = tokenRegistration(database(), statusMatch[1])
@@ -828,20 +859,22 @@ export function tournamentApi(root) {
           const reason = String(body.reason || '').trim()
           if (reason.length < 5) return json(res, 400, { error: 'Add a reason for the correction.' })
           const numberValue = (key, column) => body[key] === undefined ? current[column] == null ? null : Number(current[column]) : body[key] === '' || body[key] == null ? null : Number(body[key])
-          const next = { playerName: String(body.playerName ?? current.player_name).trim().slice(0, 80), age: Number(body.age ?? current.age_at_cutoff), ageGroup: String(body.ageGroup ?? current.age_group).trim().slice(0, 80), phone: String(body.phone ?? current.guardian_phone).replace(/[\s()-]/g, ''), fideId: String(body.fideId ?? current.fide_id).replace(/\D/g, '').slice(0, 12), publicOptIn: body.publicOptIn == null ? Boolean(current.public_opt_in) : body.publicOptIn === true, publicName: String(body.publicName ?? current.public_name).trim().slice(0, 80), standardRating: numberValue('standardRating','standard_rating'), rapidRating: numberValue('rapidRating','rapid_rating'), blitzRating: numberValue('blitzRating','blitz_rating'), ratingSource: String(body.ratingSource ?? current.rating_source).trim().slice(0, 120), ratingAsOf: String(body.ratingAsOf ?? current.rating_as_of).trim().slice(0, 40) }
+          const dateOfBirth = String(body.dateOfBirth ?? current.date_of_birth).trim()
+          const tournament = fromRow(getEvent(database(), current.tournament_id))
+          const next = { playerName: String(body.playerName ?? current.player_name).trim().slice(0, 80), dateOfBirth, age: dateOfBirth && body.age === undefined ? ageAtDateOfBirth(dateOfBirth, tournament.eligibilityCutoff || tournament.starts) : Number(body.age ?? current.age_at_cutoff), ageGroup: String(body.ageGroup ?? current.age_group).trim().slice(0, 80), phone: String(body.phone ?? current.guardian_phone).replace(/[\s()-]/g, ''), fideId: String(body.fideId ?? current.fide_id).replace(/\D/g, '').slice(0, 12), aicfId: String(body.aicfId ?? current.aicf_id).trim().slice(0, 60), address: String(body.address ?? current.address).trim().slice(0, 500), sex: ['male','female','prefer not to say'].includes(String(body.sex ?? current.sex).toLowerCase()) ? String(body.sex ?? current.sex).toLowerCase() : '', publicOptIn: body.publicOptIn == null ? Boolean(current.public_opt_in) : body.publicOptIn === true, publicName: String(body.publicName ?? current.public_name).trim().slice(0, 80), standardRating: numberValue('standardRating','standard_rating'), rapidRating: numberValue('rapidRating','rapid_rating'), blitzRating: numberValue('blitzRating','blitz_rating'), ratingSource: String(body.ratingSource ?? current.rating_source).trim().slice(0, 120), ratingAsOf: String(body.ratingAsOf ?? current.rating_as_of).trim().slice(0, 40) }
+          if (dateOfBirth && !Number.isInteger(ageAtDateOfBirth(dateOfBirth, tournament.eligibilityCutoff || tournament.starts))) return json(res, 400, { error: 'Corrected date of birth is invalid.' })
           if (next.playerName.length < 2 || !Number.isInteger(next.age) || next.age < 0 || next.age > 120 || (next.phone && !phoneIsValid(next.phone))) return json(res, 400, { error: 'Corrected player details are invalid.' })
           if (![next.standardRating,next.rapidRating,next.blitzRating].every(value=>value==null||(Number.isInteger(value)&&value>=0&&value<=4000)) || (next.ratingAsOf && Number.isNaN(Date.parse(next.ratingAsOf)))) return json(res, 400, { error: 'Rating snapshot values, source and date are invalid.' })
-          const tournament = fromRow(getEvent(database(), current.tournament_id))
           if (!tournament.categories.some(category=>category.ages.includes(next.ageGroup))) return json(res, 400, { error: 'Choose an age group from this tournament.' })
           const identityKey = registrationIdentity(next.playerName, next.age, next.ageGroup)
           const duplicate = database().prepare("SELECT id FROM registrations WHERE tournament_id=? AND identity_key=? AND id!=? AND status NOT IN ('withdrawn','rejected') LIMIT 1").get(current.tournament_id, identityKey, id)
           if (duplicate) return json(res, 409, { error: 'Another active entry already uses those player details.' })
-          const before = { playerName: current.player_name, age: current.age_at_cutoff, ageGroup: current.age_group, phone: current.guardian_phone, fideId: current.fide_id, publicOptIn: Boolean(current.public_opt_in), publicName: current.public_name, ratings:{standard:current.standard_rating,rapid:current.rapid_rating,blitz:current.blitz_rating,source:current.rating_source,asOf:current.rating_as_of} }
+          const before = { playerName: current.player_name, age: current.age_at_cutoff, dateOfBirth: current.date_of_birth, ageGroup: current.age_group, phone: current.guardian_phone, fideId: current.fide_id, aicfId: current.aicf_id, address: current.address, sex: current.sex, publicOptIn: Boolean(current.public_opt_in), publicName: current.public_name, ratings:{standard:current.standard_rating,rapid:current.rapid_rating,blitz:current.blitz_rating,source:current.rating_source,asOf:current.rating_as_of} }
           const now = isoNow()
           database().exec('BEGIN IMMEDIATE')
           try {
             database().prepare('INSERT INTO registration_revisions(registration_id,actor,reason,previous_json,next_json,created_at) VALUES(?,?,?,?,?,?)').run(id, actor, reason, JSON.stringify(before), JSON.stringify(next), now)
-            database().prepare('UPDATE registrations SET player_name=?,age_at_cutoff=?,age_group=?,guardian_phone=?,fide_id=?,public_opt_in=?,public_name=?,standard_rating=?,rapid_rating=?,blitz_rating=?,rating_source=?,rating_as_of=?,identity_key=?,updated_at=? WHERE id=?').run(next.playerName,next.age,next.ageGroup,next.phone,next.fideId,next.publicOptIn?1:0,next.publicOptIn?next.publicName:'',next.standardRating,next.rapidRating,next.blitzRating,next.ratingSource,next.ratingAsOf,identityKey,now,id)
+            database().prepare('UPDATE registrations SET player_name=?,age_at_cutoff=?,date_of_birth=?,age_group=?,guardian_phone=?,fide_id=?,aicf_id=?,address=?,sex=?,public_opt_in=?,public_name=?,public_show_fide=?,public_show_aicf=?,public_show_sex=?,standard_rating=?,rapid_rating=?,blitz_rating=?,rating_source=?,rating_as_of=?,identity_key=?,updated_at=? WHERE id=?').run(next.playerName,next.age,next.dateOfBirth,next.ageGroup,next.phone,next.fideId,next.aicfId,next.address,next.sex,next.publicOptIn?1:0,next.publicOptIn?next.publicName:'',next.publicOptIn&&Boolean(next.fideId)?1:0,next.publicOptIn&&Boolean(next.aicfId)?1:0,next.publicOptIn&&Boolean(next.sex)&&next.sex!=='prefer not to say'?1:0,next.standardRating,next.rapidRating,next.blitzRating,next.ratingSource,next.ratingAsOf,identityKey,now,id)
             audit(database(), actor, 'registration-corrected', 'registration', id, reason, before, next)
             database().exec('COMMIT')
           } catch (error) { database().exec('ROLLBACK'); throw error }
@@ -860,7 +893,7 @@ export function tournamentApi(root) {
           database().exec('BEGIN IMMEDIATE')
           try {
             database().prepare("UPDATE imported_players SET status='ignored',linked_registration_id=NULL WHERE linked_registration_id=?").run(id)
-            database().prepare("UPDATE registrations SET player_name='[deleted]',age_at_cutoff=0,age_group='',guardian_phone='',fide_id='',club='',title='',standard_rating=NULL,rapid_rating=NULL,blitz_rating=NULL,rating_source='',rating_as_of='',guardian_approved=0,public_opt_in=0,public_name='',public_show_fide=0,public_show_club=0,status='withdrawn',status_token_hash=?,updated_at=? WHERE id=?").run(createHash('sha256').update(randomBytes(32)).digest('hex'),isoNow(),id)
+            database().prepare("UPDATE registrations SET player_name='[deleted]',age_at_cutoff=0,date_of_birth='',age_group='',guardian_phone='',fide_id='',aicf_id='',address='',sex='',club='',title='',standard_rating=NULL,rapid_rating=NULL,blitz_rating=NULL,rating_source='',rating_as_of='',guardian_approved=0,public_opt_in=0,public_name='',public_show_fide=0,public_show_aicf=0,public_show_sex=0,public_show_club=0,status='withdrawn',status_token_hash=?,updated_at=? WHERE id=?").run(createHash('sha256').update(randomBytes(32)).digest('hex'),isoNow(),id)
             if (payment) database().prepare("UPDATE payments SET utr='',utr_normalized='',reason='Personal data deleted',proof_upload_id=NULL,updated_at=? WHERE id=?").run(isoNow(), payment.id)
             database().prepare('DELETE FROM registration_revisions WHERE registration_id=?').run(id)
             audit(database(), actor, 'registration-personal-data-deleted', 'registration', id, reason, { personalData: 'present' }, { personalData: 'deleted' })
@@ -892,8 +925,15 @@ export function tournamentApi(root) {
             if (event.capacity != null && activeCount(database(), event.id) >= event.capacity && !body.capacityOverride) throw Object.assign(new Error('Event capacity is full. Confirm the capacity exception explicitly.'), { statusCode: 409 })
             const duplicate = database().prepare("SELECT reference FROM registrations WHERE tournament_id=? AND identity_key=? AND status NOT IN ('withdrawn','rejected') LIMIT 1").get(event.id, registrationIdentity(playerName,age,ageGroup))
             if (duplicate) throw Object.assign(new Error('This player already has an active entry in this event.'), { statusCode: 409 })
-            const result = database().prepare(`INSERT INTO registrations(tournament_id,reference,status,status_token_hash,submission_key,identity_key,player_name,age_at_cutoff,age_group,guardian_phone,fide_id,guardian_approved,public_opt_in,public_name,public_show_fide,public_show_club,eligibility_review,source_type,source_player_key,club,reserved_until,created_at,updated_at)
-              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'offline',?,?,?,?,?)`).run(event.id,reference,'confirmed',createHash('sha256').update(randomBytes(32)).digest('hex'),randomBytes(18).toString('hex'),registrationIdentity(playerName,age,ageGroup),playerName,age,ageGroup,phone,String(body.fideId||'').replace(/\D/g,'').slice(0,12),1,body.publicOptIn?1:0,body.publicOptIn?publicName(body.publicName||playerName):'',body.publicShowFide?1:0,body.publicShowClub?1:0,0,sourceKey,String(body.club||'').trim().slice(0,120),'',now,now)
+          const dateOfBirth = String(body.dateOfBirth || '').trim()
+          const computedAge = dateOfBirth ? ageAtDateOfBirth(dateOfBirth, event.eligibilityCutoff || event.starts) : age
+          if (!Number.isInteger(computedAge)) return json(res, 400, { error: 'Enter a valid date of birth on or before the eligibility date.' })
+          const sex = ['male','female','prefer not to say'].includes(String(body.sex || '').toLowerCase()) ? String(body.sex).toLowerCase() : ''
+          const fideId = String(body.fideId || '').replace(/\D/g,'').slice(0,12)
+          const aicfId = String(body.aicfId || '').trim().slice(0,60)
+          const publicOptIn = body.publicOptIn === true
+          const result = database().prepare(`INSERT INTO registrations(tournament_id,reference,status,status_token_hash,submission_key,identity_key,player_name,age_at_cutoff,age_group,guardian_phone,fide_id,date_of_birth,aicf_id,address,sex,guardian_approved,public_opt_in,public_name,public_show_fide,public_show_club,public_show_aicf,public_show_sex,eligibility_review,source_type,source_player_key,club,reserved_until,created_at,updated_at)
+              VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'offline',?,?,?,?,?)`).run(event.id,reference,'confirmed',createHash('sha256').update(randomBytes(32)).digest('hex'),randomBytes(18).toString('hex'),registrationIdentity(playerName,computedAge,ageGroup),playerName,computedAge,ageGroup,phone,fideId,dateOfBirth,aicfId,String(body.address||'').trim().slice(0,500),sex,1,publicOptIn?1:0,publicOptIn?publicName(body.publicName||playerName):'',publicOptIn&&Boolean(fideId)?1:0,body.publicShowClub?1:0,publicOptIn&&Boolean(aicfId)?1:0,publicOptIn&&Boolean(sex)&&sex!=='prefer not to say'?1:0,0,sourceKey,String(body.club||'').trim().slice(0,120),'',now,now)
             database().prepare('INSERT INTO payments(registration_id,amount,method,utr,utr_normalized,status,verified_amount,reason,reviewed_by,reviewed_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
               .run(Number(result.lastInsertRowid),event.fee,'offline',String(body.utr||'').trim(),String(body.utr||'').trim().toUpperCase(),'verified',event.fee,reason,actor,now,now,now)
             audit(database(), actor, 'offline-registration-added', 'registration', result.lastInsertRowid, reason, {}, { status: 'confirmed', amount: event.fee, capacityOverride: Boolean(body.capacityOverride) })
@@ -903,9 +943,9 @@ export function tournamentApi(root) {
         }
         if (method === 'GET' && url.pathname === '/api/organiser/registrations.csv') {
           const eventId = Number(url.searchParams.get('eventId') || 0) || null
-          const rows = database().prepare('SELECT reference,player_name,age_group,guardian_phone,fide_id,status,created_at FROM registrations WHERE (? IS NULL OR tournament_id=?) ORDER BY created_at DESC LIMIT 5000').all(eventId,eventId)
+          const rows = database().prepare('SELECT reference,player_name,age_group,age_at_cutoff,date_of_birth,guardian_phone,fide_id,aicf_id,sex,address,status,created_at FROM registrations WHERE (? IS NULL OR tournament_id=?) ORDER BY created_at DESC LIMIT 5000').all(eventId,eventId)
           const escape = value => `"${String(value ?? '').replace(/"/g, '""')}"`
-          const csv = ['Entry reference,Player,Age group,Contact,FIDE ID,Status,Registered at', ...rows.map(row => [row.reference,row.player_name,row.age_group,row.guardian_phone,row.fide_id,row.status,row.created_at].map(escape).join(','))].join('\r\n')
+          const csv = ['Entry reference,Player,Age group,Age at cutoff,DOB,Mobile,FIDE ID,AICF ID,Sex,Address,Status,Registered at', ...rows.map(row => [row.reference,row.player_name,row.age_group,row.age_at_cutoff,row.date_of_birth,row.guardian_phone,row.fide_id,row.aicf_id,row.sex,row.address,row.status,row.created_at].map(escape).join(','))].join('\r\n')
           res.statusCode = 200; res.setHeader('content-type','text/csv; charset=utf-8'); res.setHeader('content-disposition','attachment; filename="organiser-registrations.csv"'); res.setHeader('cache-control','private, no-store'); res.end(csv); return
         }
         if (method === 'GET' && url.pathname === '/api/organiser/audit') {

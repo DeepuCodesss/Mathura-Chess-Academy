@@ -1,4 +1,4 @@
-import test, { before, after } from 'node:test'
+﻿import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
@@ -129,7 +129,7 @@ test('native free registration reserves capacity, keeps private fields private, 
   assert.equal(publicList.body.count, 1)
   assert.equal(publicList.body.players[0].name, 'Synthetic Public Junior')
   assert.equal(publicList.body.players[0].ratings.standard, 1450)
-  assert.equal(publicList.body.players[0].fideId, '')
+  assert.equal(publicList.body.players[0].fideId, '12345678')
   assert.equal(JSON.stringify(publicList.body).includes('9634191983'), false)
 })
 
@@ -150,6 +150,15 @@ test('organiser-provided spreadsheet preview imports repeatably without duplicat
   const rows = await call(`/api/organiser/imported-players?eventId=${event.id}`, { cookie: organiserCookie })
   assert.equal(rows.body.importedPlayers.length, 1)
   assert.equal(rows.body.importedPlayers[0].name, 'Synthetic Test Player')
+  await call(`/api/organiser/events/${event.id}/publish`, { method: 'POST', cookie: organiserCookie })
+  const publicEvent = (await call('/api/events/import-e2e')).body.event
+  assert.equal(publicEvent.results.sources[0].groupName, 'Category A')
+  const results = await call('/api/events/import-e2e/results')
+  assert.equal(results.body.standings[0].name, 'Synthetic Test Player')
+  const publicPlayers = await call('/api/events/import-e2e/players')
+  assert.equal(publicPlayers.body.count, 1)
+  assert.equal(publicPlayers.body.players[0].name, 'Synthetic Test Player')
+  assert.equal(publicPlayers.body.players[0].fideId, '99000123')
 })
 
 test('offline registration is stored as a verified organiser-entered receipt', async () => {
@@ -158,11 +167,19 @@ test('offline registration is stored as a verified organiser-entered receipt', a
     categories: [{ name: 'Open', ages: ['U19'] }], fee: 100, status: 'published', registrationMode: 'closed',
   } })).body.event
   const result = await call(`/api/organiser/events/${event.id}/offline-registration`, { method: 'POST', cookie: organiserCookie, body: {
-    playerName: 'Synthetic Walk In', ageAtCutoff: 15, ageGroup: 'U19', phone: '9634191983', amount: 100, reason: 'Synthetic local offline payment test', publicOptIn: false,
+    playerName: 'Synthetic Walk In', ageAtCutoff: 15, ageGroup: 'U19', phone: '9634191983', fideId: '87654321', aicfId: 'AICF-WALKIN-01', sex: 'male', amount: 100, reason: 'Synthetic local offline payment test', publicOptIn: true, publicName: 'Synthetic Walk In',
   } })
   assert.equal(result.status, 201, JSON.stringify(result.body))
   assert.equal(result.body.registration.status, 'confirmed')
   assert.equal(result.body.registration.payment.status, 'verified')
+  assert.equal(result.body.registration.dateOfBirth, '')
+  assert.equal(result.body.registration.aicfId, 'AICF-WALKIN-01')
+  const publicList = await call('/api/events/offline-e2e/players')
+  assert.equal(publicList.body.players[0].name, 'Synthetic Walk In')
+  assert.equal(publicList.body.players[0].fideId, '87654321')
+  assert.equal(publicList.body.players[0].aicfId, 'AICF-WALKIN-01')
+  assert.equal(publicList.body.players[0].sex, 'male')
+  assert.equal(JSON.stringify(publicList.body).includes('9634191983'), false)
 })
 
 test('paid native registration checks a decoded UPI QR, keeps proof private, and requires organiser review', async () => {
@@ -190,7 +207,7 @@ test('paid native registration checks a decoded UPI QR, keeps proof private, and
   await call(`/api/organiser/events/${event.id}/open`, { method: 'POST', cookie: organiserCookie, body: { method: 'native' } })
   assert.equal((await call('/api/events')).body.events.find(row => row.slug === event.slug).registrationOpen, true)
 
-  function entry(name, phone) { return { playerName: name, ageAtCutoff: 12, ageGroup: 'U19', categoryName: 'Junior', phone, guardianApproved: true, submissionKey: randomUUID(), statusToken: randomBytes(32).toString('base64url') } }
+  function entry(name, phone) { return { playerName: name, dateOfBirth: '2014-04-03', ageAtCutoff: 12, ageGroup: 'U19', categoryName: 'Junior', phone, fideId: '12345678', aicfId: 'AICF-TEST-01', address: 'Private synthetic address', sex: 'female', guardianApproved: true, publicOptIn: true, publicName: 'Synthetic Public Junior', submissionKey: randomUUID(), statusToken: randomBytes(32).toString('base64url') } }
   const firstBody = entry('Synthetic Paid Player One', '9634191983')
   const first = await call(`/api/events/${event.slug}/registrations`, { method: 'POST', body: firstBody })
   assert.equal(first.status, 201)
@@ -200,7 +217,12 @@ test('paid native registration checks a decoded UPI QR, keeps proof private, and
   const screenshot = await call(`/api/registration-status/${firstBody.statusToken}/proof`, { method: 'POST', body: { dataBase64: qr.toString('base64') } })
   assert.equal(screenshot.status, 201)
   const firstAdmin = await call(`/api/organiser/registrations?eventId=${event.id}`, { cookie: organiserCookie })
-  const protectedProof = firstAdmin.body.registrations.find(row => row.reference === first.body.reference).payment.proofUrl
+  const firstAdminEntry = firstAdmin.body.registrations.find(row => row.reference === first.body.reference)
+  const protectedProof = firstAdminEntry.payment.proofUrl
+  assert.equal(firstAdminEntry.dateOfBirth, '2014-04-03')
+  assert.equal(firstAdminEntry.age, 13)
+  assert.equal(firstAdminEntry.aicfId, 'AICF-TEST-01')
+  assert.equal(firstAdminEntry.address, 'Private synthetic address')
   assert.ok(protectedProof)
   assert.equal((await fetch(`${baseUrl}${protectedProof}`)).status, 401)
   const privateProof = await fetch(`${baseUrl}${protectedProof}`, { headers: { cookie: organiserCookie } })
@@ -220,7 +242,13 @@ test('paid native registration checks a decoded UPI QR, keeps proof private, and
   assert.equal(rejected.body.registration.status, 'rejected')
   const players = await call(`/api/events/${event.slug}/players`)
   assert.equal(players.body.count, 1)
-  assert.equal(players.body.players[0].name, 'Private participant')
+  assert.equal(players.body.players[0].name, 'Synthetic Public Junior')
+  assert.equal(players.body.players[0].fideId, '12345678')
+  assert.equal(players.body.players[0].aicfId, 'AICF-TEST-01')
+  assert.equal(players.body.players[0].sex, 'female')
+  assert.equal(JSON.stringify(players.body).includes('9634191983'), false)
+  assert.equal(JSON.stringify(players.body).includes('2014-04-03'), false)
+  assert.equal(JSON.stringify(players.body).includes('Private synthetic address'), false)
   api.close()
   const afterRestart = await call(`/api/registration-status/${firstBody.statusToken}`)
   assert.equal(afterRestart.body.status, 'confirmed')
