@@ -8,6 +8,7 @@ import { fetchTournamentImport, parseTournamentUrl, previewTabularImport } from 
 
 const statuses = new Set(['draft', 'published', 'open', 'closed', 'cancelled', 'archived'])
 const registrationRate = new Map()
+const defaultPayment = Object.freeze({ qrMode: 'default', payeeName: 'Arjun Arora', upiId: 'mathurachess@ptyes', qrUploadKey: 'default-arjun', qrPayload: 'upi://pay?pa=mathurachess@ptyes&pn=ARJUN%20ARORA', qrUrl: '/default-payment-qr.png' })
 const json = (res, status, body) => {
   res.statusCode = status
   res.setHeader('content-type', 'application/json; charset=utf-8')
@@ -73,7 +74,11 @@ function openDatabase(root) {
 
 function fromRow(row) {
   const details = JSON.parse(row.details_json || '{}')
-  const payment = JSON.parse(row.payment_json || '{}')
+  const storedPayment = JSON.parse(row.payment_json || '{}')
+  const customQr = storedPayment.qrMode === 'custom' || (!storedPayment.qrMode && storedPayment.qrUploadKey && storedPayment.qrUploadKey !== defaultPayment.qrUploadKey)
+  const payment = customQr
+    ? { ...defaultPayment, ...storedPayment, qrMode: 'custom', qrUrl: `/api/events/${encodeURIComponent(row.slug)}/payment-qr` }
+    : { ...defaultPayment, ...storedPayment, ...defaultPayment }
   const results = JSON.parse(row.results_json || '{}')
   return {
     id: row.id, slug: row.slug, name: row.name, occasion: row.occasion, starts: row.starts,
@@ -146,7 +151,7 @@ function publicEvent(db, row) {
   const payment = registrationOpen && event.registrationMode === 'native' && event.fee > 0 ? {
     payeeName: event.payment.payeeName,
     upiId: event.payment.upiId,
-    qrUrl: `/api/events/${encodeURIComponent(event.slug)}/payment-qr`,
+    qrUrl: event.payment.qrUrl,
   } : undefined
   return {
     id: event.id, slug: event.slug, name: event.name, occasion: event.occasion, starts: event.starts,
@@ -219,10 +224,9 @@ function normalize(input) {
   const eligibilityCutoff = String(input.eligibilityCutoff || '').trim()
   if (eligibilityCutoff && Number.isNaN(Date.parse(eligibilityCutoff))) throw new Error('Eligibility cutoff must be a valid date with a timezone.')
   const paymentInput = input.payment && typeof input.payment === 'object' ? input.payment : {}
-  const payment = {
-    payeeName: String(paymentInput.payeeName || '').trim().slice(0, 120), upiId: String(paymentInput.upiId || '').trim().slice(0, 150),
-    qrUploadKey: String(paymentInput.qrUploadKey || '').trim(), qrPayload: String(paymentInput.qrPayload || '').slice(0, 2000),
-  }
+  const payment = paymentInput.qrMode === 'custom' || (paymentInput.qrUploadKey && paymentInput.qrUploadKey !== defaultPayment.qrUploadKey)
+    ? { qrMode: 'custom', payeeName: String(paymentInput.payeeName || '').trim().slice(0, 120), upiId: String(paymentInput.upiId || '').trim().slice(0, 150), qrUploadKey: String(paymentInput.qrUploadKey || '').trim(), qrPayload: String(paymentInput.qrPayload || '').slice(0, 2000) }
+    : { ...defaultPayment }
   if (payment.upiId && !/^[\w.-]{2,256}@[\w.-]{2,64}$/.test(payment.upiId)) throw new Error('Enter a valid UPI ID.')
   const resultsInput = input.results && typeof input.results === 'object' ? input.results : {}
   const results = {
@@ -660,6 +664,7 @@ export function tournamentApi(root) {
           if (!record || ['draft', 'archived'].includes(record.status)) return json(res, 404, { error: 'Event payment details unavailable.' })
           const event = fromRow(record)
           if (!registrationIsOpen(event) || event.registrationMode !== 'native' || !event.payment.qrUploadKey) return json(res, 404, { error: 'Event payment details unavailable.' })
+          if (event.payment.qrMode !== 'custom') return res.writeHead(302, { location: defaultPayment.qrUrl, 'cache-control': 'no-cache' }).end()
           const found = readUpload(root, database(), event.payment.qrUploadKey, 'payment-qr')
           if (!found) return json(res, 404, { error: 'Event payment QR unavailable.' })
           return sendUpload(res, found.buffer, found.upload.mime_type, 'event-payment-qr')
@@ -727,7 +732,7 @@ export function tournamentApi(root) {
           if (!record || ['draft', 'archived'].includes(record.status)) return json(res, 404, { error: 'Event unavailable.' })
           const body = await readBody(30_000)
           const result = registerNative(database(), record, body)
-          return json(res, result.idempotent ? 200 : 201, { ...statusForRegistration(result.row, result.event.fee > 0 ? 'upi' : 'free'), statusToken: result.statusToken, event: { name: result.event.name, starts: result.event.starts, fee: result.event.fee }, payment: result.event.fee > 0 ? { payeeName: result.event.payment.payeeName, upiId: result.event.payment.upiId, qrUrl: `/api/events/${encodeURIComponent(result.event.slug)}/payment-qr`, amount: result.event.fee } : null, eligibilityReview: Boolean(result.row.eligibility_review) })
+          return json(res, result.idempotent ? 200 : 201, { ...statusForRegistration(result.row, result.event.fee > 0 ? 'upi' : 'free'), statusToken: result.statusToken, event: { name: result.event.name, starts: result.event.starts, fee: result.event.fee }, payment: result.event.fee > 0 ? { payeeName: result.event.payment.payeeName, upiId: result.event.payment.upiId, qrUrl: result.event.payment.qrUrl, amount: result.event.fee } : null, eligibilityReview: Boolean(result.row.eligibility_review) })
         }
         if (url.pathname === '/api/organiser/login' && method === 'POST') {
           const password = process.env.ORGANISER_PASSWORD
@@ -757,6 +762,41 @@ export function tournamentApi(root) {
             paymentReviewCount: database().prepare("SELECT COUNT(*) AS count FROM payments WHERE status IN ('submitted','conflict','correction-requested')").get().count })
         }
         if (method === 'GET' && url.pathname === '/api/organiser/events') return json(res, 200, { events: allEvents(database()) })
+        const exportEvent = method === 'GET' && /^\/api\/organiser\/events\/(\d+)\/export\.json$/.exec(url.pathname)
+        if (exportEvent) {
+          const eventId = Number(exportEvent[1])
+          const event = getEvent(database(), eventId)
+          if (!event) return json(res, 404, { error: 'Event not found.' })
+          const db = database()
+          const exported = {
+            format: 'mathura-tournament-export',
+            version: 1,
+            exportedAt: new Date().toISOString(),
+            event: fromRow(event),
+            registrations: db.prepare('SELECT * FROM registrations WHERE tournament_id=? ORDER BY created_at,id').all(eventId),
+            payments: db.prepare('SELECT p.* FROM payments p JOIN registrations r ON r.id=p.registration_id WHERE r.tournament_id=? ORDER BY p.created_at,p.id').all(eventId),
+            importSources: db.prepare('SELECT * FROM import_sources WHERE tournament_id=? ORDER BY id').all(eventId),
+            importedPlayers: db.prepare('SELECT ip.* FROM imported_players ip JOIN import_sources s ON s.id=ip.source_id WHERE s.tournament_id=? ORDER BY ip.source_id,ip.id').all(eventId),
+            pairings: db.prepare('SELECT * FROM pairing_results WHERE tournament_id=? ORDER BY group_name,round_number,board_number').all(eventId),
+            standings: db.prepare('SELECT * FROM standings WHERE tournament_id=? ORDER BY group_name,round_number,rank').all(eventId),
+            importHistory: db.prepare('SELECT * FROM import_history WHERE tournament_id=? ORDER BY id').all(eventId),
+            registrationRevisions: db.prepare('SELECT rr.* FROM registration_revisions rr JOIN registrations r ON r.id=rr.registration_id WHERE r.tournament_id=? ORDER BY rr.id').all(eventId),
+            auditLog: db.prepare(`SELECT * FROM audit_log WHERE
+              (subject_type='tournament' AND subject_id=?) OR
+              (subject_type='registration' AND subject_id IN (SELECT CAST(id AS TEXT) FROM registrations WHERE tournament_id=?)) OR
+              (subject_type='imported-player' AND subject_id IN (SELECT CAST(ip.id AS TEXT) FROM imported_players ip JOIN import_sources s ON s.id=ip.source_id WHERE s.tournament_id=?))
+              ORDER BY id`).all(String(eventId),eventId,eventId),
+            uploads: db.prepare('SELECT upload_key,kind,storage_name,mime_type,byte_size,sha256,tournament_id,registration_id,created_at,deleted_at FROM uploads WHERE tournament_id=? OR registration_id IN (SELECT id FROM registrations WHERE tournament_id=?) ORDER BY id').all(eventId,eventId),
+          }
+          const body = JSON.stringify(exported, null, 2)
+          res.statusCode = 200
+          res.setHeader('content-type', 'application/json; charset=utf-8')
+          res.setHeader('content-disposition', `attachment; filename="mathura-${event.slug}-export.json"`)
+          res.setHeader('cache-control', 'private, no-store')
+          res.setHeader('content-length', Buffer.byteLength(body))
+          res.end(body)
+          return
+        }
         if (method === 'GET' && url.pathname === '/api/organiser/registrations') {
           const eventId = Number(url.searchParams.get('eventId') || 0) || null
           const status = url.searchParams.get('status') || ''
@@ -992,7 +1032,7 @@ export function tournamentApi(root) {
             audit(database(),actor,'brochure-uploaded','tournament',eventId,'',{brochureUrl:event.brochureUrl},{brochureUrl})
             return json(res,201,{uploadKey:saved.uploadKey,brochureUrl,mimeType:saved.detected.mimeType,byteSize:file.length})
           }
-          const payment = {...event.payment,qrUploadKey:saved.uploadKey,qrPayload:saved.detected.payload,payeeName:String(body.payeeName||event.payment.payeeName||saved.detected.payeeName).trim(),upiId:String(body.upiId||event.payment.upiId||saved.detected.upiId).trim()}
+          const payment = {...event.payment,qrMode:'custom',qrUploadKey:saved.uploadKey,qrPayload:saved.detected.payload,payeeName:String(body.payeeName||saved.detected.payeeName).trim(),upiId:String(body.upiId||saved.detected.upiId).trim()}
           const oldQr = event.payment.qrUploadKey
           database().prepare('UPDATE tournaments SET payment_json=?,updated_at=? WHERE id=?').run(JSON.stringify(payment),isoNow(),eventId)
           if (oldQr && oldQr !== saved.uploadKey) removeUpload(root,database(),oldQr)
@@ -1011,7 +1051,7 @@ export function tournamentApi(root) {
             if (oldKey) removeUpload(root,database(),oldKey)
           } else {
             const oldKey = event.payment.qrUploadKey
-            database().prepare('UPDATE tournaments SET payment_json=?,updated_at=? WHERE id=?').run(JSON.stringify({...event.payment,qrUploadKey:'',qrPayload:''}),isoNow(),eventId)
+            database().prepare('UPDATE tournaments SET payment_json=?,updated_at=? WHERE id=?').run(JSON.stringify(defaultPayment),isoNow(),eventId)
             if (oldKey) removeUpload(root,database(),oldKey)
           }
           audit(database(),actor,`${deleteUploadRoute[2]}-removed`,'tournament',eventId,'Organizer removed upload')
@@ -1024,6 +1064,13 @@ export function tournamentApi(root) {
           if (!row) return json(res,404,{error:'Event not found.'})
           const body = await readBody(20_000)
           const event = fromRow(row)
+          if (body.useDefault) {
+            const oldQr = event.payment.qrMode === 'custom' ? event.payment.qrUploadKey : ''
+            database().prepare('UPDATE tournaments SET payment_json=?,updated_at=? WHERE id=?').run(JSON.stringify(defaultPayment),isoNow(),eventId)
+            if (oldQr) removeUpload(root,database(),oldQr)
+            audit(database(),actor,'payment-qr-reset-to-default','tournament',eventId,'',{qrMode:event.payment.qrMode,qrUploadKey:oldQr},{...defaultPayment})
+            return json(res,200,{payment:defaultPayment})
+          }
           const payment = {...event.payment,payeeName:String(body.payeeName||'').trim().slice(0,120),upiId:String(body.upiId||'').trim().slice(0,150)}
           if (payment.upiId && !/^[\w.-]{2,256}@[\w.-]{2,64}$/.test(payment.upiId)) return json(res,400,{error:'Enter a valid UPI ID.'})
           database().prepare('UPDATE tournaments SET payment_json=?,updated_at=? WHERE id=?').run(JSON.stringify(payment),isoNow(),eventId)

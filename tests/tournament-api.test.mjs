@@ -1,12 +1,13 @@
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { randomBytes, randomUUID } from 'node:crypto'
 import os from 'node:os'
 import path from 'node:path'
 import QRCode from 'qrcode'
 import { tournamentApi } from '../server/tournament-api.mjs'
+import { inspectUpiQr } from '../server/uploads.mjs'
 
 let server
 let baseUrl
@@ -55,6 +56,13 @@ test('public reads, organiser access, stable links, and event lifecycle', async 
   const login = await call('/api/organiser/login', { method: 'POST', body: { password: testPassword } })
   assert.equal(login.status, 200)
   organiserCookie = login.cookie.split(';')[0]
+  assert.equal((await call('/api/organiser/events/1/export.json')).status, 401)
+  const fullExport = await call('/api/organiser/events/1/export.json', { cookie: organiserCookie })
+  assert.equal(fullExport.status, 200)
+  assert.equal(fullExport.body.format, 'mathura-tournament-export')
+  assert.equal(fullExport.body.event.slug, 'january-practice')
+  assert.ok(Array.isArray(fullExport.body.standings))
+  assert.ok(Array.isArray(fullExport.body.pairings))
 
   const draft = await call('/api/organiser/events', { method: 'POST', cookie: organiserCookie, body: {
     slug: 'winter-open', name: 'Winter Open Tournament', starts: '2027-02-03T09:30:00+05:30', categories: [{ name: 'Open', ages: ['U19'] }], fee: 200, status: 'draft', registrationMode: 'external', registrationUrl: 'https://example.com/form',
@@ -216,6 +224,44 @@ test('paid native registration checks a decoded UPI QR, keeps proof private, and
   api.close()
   const afterRestart = await call(`/api/registration-status/${firstBody.statusToken}`)
   assert.equal(afterRestart.body.status, 'confirmed')
+})
+
+test('paid native registrations inherit the academy default QR and can restore it after an event override', async () => {
+  const defaultQr = inspectUpiQr(readFileSync(path.join(process.cwd(), 'public/default-payment-qr.png')))
+  assert.equal(defaultQr.upiId, 'mathurachess@ptyes')
+  assert.equal(defaultQr.payeeName, 'ARJUN ARORA')
+  assert.equal(defaultQr.amount, null)
+  const created = await call('/api/organiser/events', { method: 'POST', cookie: organiserCookie, body: {
+    slug: 'academy-default-qr', name: 'Academy Default QR Test', starts: '2027-07-20T09:00:00+05:30',
+    categories: [{ name: 'Open', ages: ['Open'] }], fee: 125, status: 'published', registrationMode: 'native',
+  } })
+  assert.equal(created.status, 201)
+  assert.equal(created.body.event.payment.payeeName, 'Arjun Arora')
+  assert.equal(created.body.event.payment.upiId, 'mathurachess@ptyes')
+  assert.equal(created.body.event.payment.qrMode, 'default')
+  const publicEvent = (await call('/api/events/academy-default-qr')).body.event
+  assert.equal(publicEvent.registrationOpen, true)
+  assert.equal(publicEvent.payment.qrUrl, '/default-payment-qr.png')
+  const registration = await call('/api/events/academy-default-qr/registrations', { method: 'POST', body: {
+    playerName: 'Synthetic QR Player', ageAtCutoff: 12, ageGroup: 'Open', categoryName: 'Open', phone: '9634191983',
+    guardianApproved: true, submissionKey: randomUUID(), statusToken: randomBytes(32).toString('base64url'),
+  } })
+  assert.equal(registration.status, 201)
+  assert.equal(registration.body.payment.qrUrl, '/default-payment-qr.png')
+
+  const customPayload = 'upi://pay?pa=mathura@icici&pn=Mathura%20Chess%20Academy'
+  const customQr = await QRCode.toBuffer(customPayload, { type: 'png' })
+  const override = await call(`/api/organiser/events/${created.body.event.id}/uploads/payment-qr`, { method: 'POST', cookie: organiserCookie, body: { dataBase64: customQr.toString('base64') } })
+  assert.equal(override.status, 201)
+  const customEvent = (await call('/api/events/academy-default-qr')).body.event
+  assert.equal(customEvent.payment.qrUrl, '/api/events/academy-default-qr/payment-qr')
+
+  const restored = await call(`/api/organiser/events/${created.body.event.id}/payment-settings`, { method: 'PUT', cookie: organiserCookie, body: { useDefault: true } })
+  assert.equal(restored.status, 200)
+  assert.equal(restored.body.payment.upiId, 'mathurachess@ptyes')
+  const restoredEvent = (await call('/api/organiser/events', { cookie: organiserCookie })).body.events.find(event => event.slug === 'academy-default-qr')
+  assert.equal(restoredEvent.payment.qrMode, 'default')
+  assert.equal(restoredEvent.payment.qrUrl, '/default-payment-qr.png')
 })
 
 test('one-seat capacity is atomic and retrying the same submission key is idempotent', async () => {
