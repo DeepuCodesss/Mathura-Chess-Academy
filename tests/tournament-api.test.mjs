@@ -1,0 +1,232 @@
+import test, { before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { randomBytes, randomUUID } from 'node:crypto'
+import os from 'node:os'
+import path from 'node:path'
+import QRCode from 'qrcode'
+import { tournamentApi } from '../server/tournament-api.mjs'
+
+let server
+let baseUrl
+let tempDir
+let organiserCookie
+let api
+const testPassword = randomBytes(24).toString('base64url')
+
+before(async () => {
+  tempDir = mkdtempSync(path.join(os.tmpdir(), 'mathura-api-'))
+  process.env.MATHURA_DB_PATH = path.join(tempDir, 'events.sqlite')
+  process.env.MATHURA_UPLOAD_DIR = path.join(tempDir, 'uploads')
+  process.env.ORGANISER_PASSWORD = testPassword
+  api = tournamentApi(process.cwd())
+  server = createServer((req, res) => api(req, res, () => { res.statusCode = 404; res.end() }))
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  baseUrl = `http://127.0.0.1:${server.address().port}`
+})
+
+after(async () => {
+  await new Promise(resolve => server.close(resolve))
+  api.close()
+  delete process.env.MATHURA_DB_PATH
+  delete process.env.MATHURA_UPLOAD_DIR
+  delete process.env.ORGANISER_PASSWORD
+  rmSync(tempDir, { recursive: true, force: true })
+})
+
+async function call(url, { method = 'GET', body, cookie } = {}) {
+  const response = await fetch(`${baseUrl}${url}`, { method, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(cookie ? { cookie } : {}) }, body: body ? JSON.stringify(body) : undefined })
+  return { status: response.status, body: await response.json(), cookie: response.headers.get('set-cookie') }
+}
+
+test('public reads, organiser access, stable links, and event lifecycle', async () => {
+  const publicStart = await call('/api/events')
+  assert.equal(publicStart.status, 200)
+  assert.equal(publicStart.body.events[0].slug, 'january-practice')
+  assert.equal(publicStart.body.events[0].fee, 100)
+  assert.equal((await call('/api/organiser/events')).status, 401)
+
+  const login = await call('/api/organiser/login', { method: 'POST', body: { password: testPassword } })
+  assert.equal(login.status, 200)
+  organiserCookie = login.cookie.split(';')[0]
+
+  const draft = await call('/api/organiser/events', { method: 'POST', cookie: organiserCookie, body: {
+    slug: 'winter-open', name: 'Winter Open Tournament', starts: '2027-02-03T09:30:00+05:30', categories: [{ name: 'Open', ages: ['U19'] }], fee: 200, status: 'draft', registrationMode: 'external', registrationUrl: 'https://example.com/form',
+  } })
+  assert.equal(draft.status, 201)
+  const hidden = await call('/api/events')
+  assert.equal(hidden.body.events.some(event => event.slug === 'winter-open'), false)
+  assert.equal((await call('/api/events/winter-open')).status, 404)
+
+  const id = draft.body.event.id
+  const updated = await call(`/api/organiser/events/${id}`, { method: 'PUT', cookie: organiserCookie, body: {
+    slug: 'renamed-slug-should-be-ignored', name: 'Winter Open Chess Tournament', starts: '2027-02-03T09:30:00+05:30', categories: [{ name: 'Open', ages: ['U19'] }], fee: 200, status: 'draft', registrationMode: 'external', registrationUrl: 'https://example.com/form',
+  } })
+  assert.equal(updated.body.event.slug, 'winter-open')
+  await call(`/api/organiser/events/${id}/publish`, { method: 'POST', cookie: organiserCookie })
+  const published = await call('/api/events')
+  const publicEvent = published.body.events.find(event => event.slug === 'winter-open')
+  assert.equal(publicEvent.name, 'Winter Open Chess Tournament')
+  assert.equal(publicEvent.registrationUrl, 'https://example.com/form')
+  assert.equal((await call('/api/events/winter-open')).body.event.slug, 'winter-open')
+
+  await call(`/api/organiser/events/${id}/close`, { method: 'POST', cookie: organiserCookie })
+  const closed = (await call('/api/events')).body.events.find(event => event.slug === 'winter-open')
+  assert.equal(closed.registrationMode, 'closed')
+  assert.equal(closed.registrationOpen, false)
+  await call(`/api/organiser/events/${id}/archive`, { method: 'POST', cookie: organiserCookie })
+  assert.equal((await call('/api/events')).body.events.some(event => event.slug === 'winter-open'), false)
+  assert.equal((await call('/api/events/winter-open')).status, 404)
+})
+
+test('native free registration reserves capacity, keeps private fields private, and publishes after organiser approval', async () => {
+  const draft = await call('/api/organiser/events', { method: 'POST', cookie: organiserCookie, body: {
+    slug: 'native-e2e', name: 'Native Registration Test', starts: '2027-02-20T09:00:00+05:30',
+    registrationDeadline: '2027-02-19T18:00:00+05:30', eligibilityCutoff: '2027-02-20T00:00:00+05:30',
+    categories: [{ name: 'Junior', ages: ['U19'], ageRules: [{ label: 'U19', minAge: 4, maxAge: 19 }] }],
+    fee: 0, capacity: 1, status: 'published', registrationMode: 'native',
+  } })
+  assert.equal(draft.status, 201)
+  const slug = draft.body.event.slug
+  const registration = {
+    playerName: 'Synthetic Junior', ageAtCutoff: 12, ageGroup: 'U19', categoryName: 'Junior',
+    phone: '9634191983', guardianApproved: true, publicOptIn: false,
+    submissionKey: randomBytes(16).toString('hex').replace(/^(.{8})(.{4})(.{4})(.{4})(.*)$/, '$1-$2-$3-$4-$5'),
+    statusToken: randomBytes(32).toString('base64url'),
+  }
+  const first = await call(`/api/events/${slug}/registrations`, { method: 'POST', body: registration })
+  assert.equal(first.status, 201)
+  assert.equal(first.body.status, 'payment-review')
+  assert.equal((await call(`/api/registration-status/${registration.statusToken}`)).body.reference, first.body.reference)
+  const sibling = await call(`/api/events/${slug}/registrations`, { method: 'POST', body: { ...registration, playerName: 'Synthetic Sibling', submissionKey: randomBytes(16).toString('hex').replace(/^(.{8})(.{4})(.{4})(.{4})(.*)$/, '$1-$2-$3-$4-$5'), statusToken: randomBytes(32).toString('base64url') } })
+  assert.equal(sibling.status, 409, JSON.stringify(sibling.body))
+  const privateList = await call(`/api/events/${slug}/players`)
+  assert.equal(privateList.body.count, 0)
+  assert.equal(JSON.stringify(privateList.body).includes('9634191983'), false)
+  const admin = await call('/api/organiser/registrations', { cookie: organiserCookie })
+  const row = admin.body.registrations.find(entry => entry.reference === first.body.reference)
+  assert.ok(row?.payment?.id)
+  const approved = await call(`/api/organiser/payments/${row.payment.id}/approve`, { method: 'POST', cookie: organiserCookie, body: { verifiedAmount: 0, reason: 'Synthetic free-entry approval' } })
+  assert.equal(approved.status, 200)
+  assert.equal((await call(`/api/registration-status/${registration.statusToken}`)).body.status, 'confirmed')
+  const rating = await call(`/api/organiser/registrations/${row.id}/revise`, { method: 'POST', cookie: organiserCookie, body: { reason: 'Synthetic dated rating snapshot', publicOptIn: true, publicName: 'Synthetic Public Junior', fideId: '12345678', standardRating: 1450, ratingSource: 'Synthetic official list', ratingAsOf: '2026-12-01' } })
+  assert.equal(rating.status, 200, JSON.stringify(rating.body))
+  const publicList = await call(`/api/events/${slug}/players`)
+  assert.equal(publicList.body.count, 1)
+  assert.equal(publicList.body.players[0].name, 'Synthetic Public Junior')
+  assert.equal(publicList.body.players[0].ratings.standard, 1450)
+  assert.equal(publicList.body.players[0].fideId, '')
+  assert.equal(JSON.stringify(publicList.body).includes('9634191983'), false)
+})
+
+test('organiser-provided spreadsheet preview imports repeatably without duplicating roster rows', async () => {
+  const event = (await call('/api/organiser/events', { method: 'POST', cookie: organiserCookie, body: {
+    slug: 'import-e2e', name: 'Synthetic Import Tournament', starts: '2027-03-15T09:00:00+05:30',
+    categories: [{ name: 'Category A', ages: ['Open'] }], fee: 100, status: 'draft',
+  } })).body.event
+  const csv = 'Name,FIDE ID,Rating,Title,Club,Rank,Points,Category\nSynthetic Test Player,99000123,1700,,Mathura Academy,1,5,Category A\n'
+  const dataBase64 = Buffer.from(csv).toString('base64')
+  const preview = await call('/api/organiser/import/file-preview', { method: 'POST', cookie: organiserCookie, body: { fileName: 'synthetic.csv', dataBase64, groupName: 'Category A', authorisedForImport: true } })
+  assert.equal(preview.status, 200)
+  assert.equal(preview.body.roster.length, 1)
+  for (let i = 0; i < 2; i++) {
+    const commit = await call('/api/organiser/import/commit', { method: 'POST', cookie: organiserCookie, body: { ...preview.body, eventId: event.id, authorisedForImport: true } })
+    assert.equal(commit.status, 200)
+  }
+  const rows = await call(`/api/organiser/imported-players?eventId=${event.id}`, { cookie: organiserCookie })
+  assert.equal(rows.body.importedPlayers.length, 1)
+  assert.equal(rows.body.importedPlayers[0].name, 'Synthetic Test Player')
+})
+
+test('offline registration is stored as a verified organiser-entered receipt', async () => {
+  const event = (await call('/api/organiser/events', { method: 'POST', cookie: organiserCookie, body: {
+    slug: 'offline-e2e', name: 'Offline Entry Test', starts: '2027-03-16T09:00:00+05:30',
+    categories: [{ name: 'Open', ages: ['U19'] }], fee: 100, status: 'published', registrationMode: 'closed',
+  } })).body.event
+  const result = await call(`/api/organiser/events/${event.id}/offline-registration`, { method: 'POST', cookie: organiserCookie, body: {
+    playerName: 'Synthetic Walk In', ageAtCutoff: 15, ageGroup: 'U19', phone: '9634191983', amount: 100, reason: 'Synthetic local offline payment test', publicOptIn: false,
+  } })
+  assert.equal(result.status, 201, JSON.stringify(result.body))
+  assert.equal(result.body.registration.status, 'confirmed')
+  assert.equal(result.body.registration.payment.status, 'verified')
+})
+
+test('paid native registration checks a decoded UPI QR, keeps proof private, and requires organiser review', async () => {
+  const created = await call('/api/organiser/events', { method: 'POST', cookie: organiserCookie, body: {
+    slug: 'paid-native-e2e', name: 'Paid Native Test Event', starts: '2027-05-20T09:00:00+05:30',
+    registrationDeadline: '2027-05-19T18:00:00+05:30', eligibilityCutoff: '2027-05-20T00:00:00+05:30',
+    categories: [{ name: 'Junior', ages: ['U19'], ageRules: [{ label: 'U19', minAge: 4, maxAge: 19 }] }],
+    fee: 100, capacity: 4, status: 'published', registrationMode: 'native',
+    payment: { payeeName: 'Mathura Chess Academy', upiId: 'mathura@icici' },
+  } })
+  const event = created.body.event
+  assert.equal(created.status, 201)
+  const invalidQr = await call(`/api/organiser/events/${event.id}/uploads/payment-qr`, { method: 'POST', cookie: organiserCookie, body: { dataBase64: Buffer.from('not-an-image').toString('base64') } })
+  assert.equal(invalidQr.status, 400)
+  const brochureFile = Buffer.from('%PDF-1.4\n% Synthetic local brochure test\n%%EOF')
+  const brochure = await call(`/api/organiser/events/${event.id}/uploads/brochure`, { method: 'POST', cookie: organiserCookie, body: { dataBase64: brochureFile.toString('base64'), fileName: 'synthetic.pdf' } })
+  assert.equal(brochure.status, 201)
+  assert.equal((await fetch(`${baseUrl}${brochure.body.brochureUrl}`)).status, 200)
+  const payload = 'upi://pay?pa=mathura%40icici&pn=Mathura%20Chess%20Academy&am=100&cu=INR'
+  const qr = await QRCode.toBuffer(payload, { type: 'png', errorCorrectionLevel: 'M' })
+  const uploaded = await call(`/api/organiser/events/${event.id}/uploads/payment-qr`, { method: 'POST', cookie: organiserCookie, body: { dataBase64: qr.toString('base64') } })
+  assert.equal(uploaded.status, 201, JSON.stringify(uploaded.body))
+  assert.equal(uploaded.body.matchesConfiguredUpi, true)
+  assert.equal(uploaded.body.decoded.amount, 100)
+  await call(`/api/organiser/events/${event.id}/open`, { method: 'POST', cookie: organiserCookie, body: { method: 'native' } })
+  assert.equal((await call('/api/events')).body.events.find(row => row.slug === event.slug).registrationOpen, true)
+
+  function entry(name, phone) { return { playerName: name, ageAtCutoff: 12, ageGroup: 'U19', categoryName: 'Junior', phone, guardianApproved: true, submissionKey: randomUUID(), statusToken: randomBytes(32).toString('base64url') } }
+  const firstBody = entry('Synthetic Paid Player One', '9634191983')
+  const first = await call(`/api/events/${event.slug}/registrations`, { method: 'POST', body: firstBody })
+  assert.equal(first.status, 201)
+  assert.equal(first.body.status, 'reserved')
+  assert.equal(first.body.payment.amount, 100)
+  await call(`/api/registration-status/${firstBody.statusToken}/payment`, { method: 'POST', body: { utr: 'SYNTHETICUTR1001' } })
+  const screenshot = await call(`/api/registration-status/${firstBody.statusToken}/proof`, { method: 'POST', body: { dataBase64: qr.toString('base64') } })
+  assert.equal(screenshot.status, 201)
+  const firstAdmin = await call(`/api/organiser/registrations?eventId=${event.id}`, { cookie: organiserCookie })
+  const protectedProof = firstAdmin.body.registrations.find(row => row.reference === first.body.reference).payment.proofUrl
+  assert.ok(protectedProof)
+  assert.equal((await fetch(`${baseUrl}${protectedProof}`)).status, 401)
+  const privateProof = await fetch(`${baseUrl}${protectedProof}`, { headers: { cookie: organiserCookie } })
+  assert.equal(privateProof.status, 200)
+
+  const secondBody = entry('Synthetic Paid Player Two', '9634191983')
+  const second = await call(`/api/events/${event.slug}/registrations`, { method: 'POST', body: secondBody })
+  assert.equal(second.status, 201)
+  await call(`/api/registration-status/${secondBody.statusToken}/payment`, { method: 'POST', body: { utr: 'SYNTHETICUTR1001' } })
+  const pending = await call(`/api/organiser/payments?eventId=${event.id}`, { cookie: organiserCookie })
+  const firstReview = pending.body.payments.find(row => row.reference === first.body.reference)
+  const secondReview = pending.body.payments.find(row => row.reference === second.body.reference)
+  assert.equal(secondReview.payment.duplicateReference, true)
+  const approved = await call(`/api/organiser/payments/${firstReview.payment.id}/approve`, { method: 'POST', cookie: organiserCookie, body: { verifiedAmount: 100, reason: 'Synthetic payment verified in test account' } })
+  assert.equal(approved.body.registration.status, 'confirmed')
+  const rejected = await call(`/api/organiser/payments/${secondReview.payment.id}/reject`, { method: 'POST', cookie: organiserCookie, body: { reason: 'Synthetic duplicate UTR rejection' } })
+  assert.equal(rejected.body.registration.status, 'rejected')
+  const players = await call(`/api/events/${event.slug}/players`)
+  assert.equal(players.body.count, 1)
+  assert.equal(players.body.players[0].name, 'Private participant')
+  api.close()
+  const afterRestart = await call(`/api/registration-status/${firstBody.statusToken}`)
+  assert.equal(afterRestart.body.status, 'confirmed')
+})
+
+test('one-seat capacity is atomic and retrying the same submission key is idempotent', async () => {
+  const event = (await call('/api/organiser/events', { method: 'POST', cookie: organiserCookie, body: {
+    slug: 'capacity-race-e2e', name: 'Capacity Race Test', starts: '2027-06-20T09:00:00+05:30',
+    eligibilityCutoff: '2027-06-20T00:00:00+05:30', categories: [{ name: 'Open', ages: ['U19'], ageRules: [{ label: 'U19', minAge: 4, maxAge: 19 }] }],
+    fee: 0, capacity: 1, status: 'published', registrationMode: 'native',
+  } })).body.event
+  const makeEntry = (name, phone) => ({ playerName: name, ageAtCutoff: 15, ageGroup: 'U19', categoryName: 'Open', phone, guardianApproved: true, submissionKey: randomUUID(), statusToken: randomBytes(32).toString('base64url') })
+  const same = makeEntry('Synthetic Idempotent Player', '9634191983')
+  const [first, retry] = await Promise.all([
+    call(`/api/events/${event.slug}/registrations`, { method: 'POST', body: same }),
+    call(`/api/events/${event.slug}/registrations`, { method: 'POST', body: same }),
+  ])
+  assert.deepEqual([first.status, retry.status].sort(), [200, 201])
+  assert.equal(first.body.reference, retry.body.reference)
+  const next = await call(`/api/events/${event.slug}/registrations`, { method: 'POST', body: makeEntry('Synthetic Sibling', '9634191983') })
+  assert.equal(next.status, 409)
+})

@@ -1,0 +1,12 @@
+{
+  "title": "Mathura Chess Academy",
+  "description": "In-person chess coaching in Mathura for ages 4–19, from learning the rules to preparing for tournaments.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  },
+  "icons": { "icon": "/academy/academy-icon.png" }
+}

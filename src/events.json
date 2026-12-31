@@ -1,0 +1,15 @@
+[
+  {
+    "slug": "january-practice",
+    "name": "1st Mathura Chess Academy Tournament",
+    "occasion": "Opening ceremony and age-category practice tournament",
+    "starts": "2027-01-03T09:30:00+05:30",
+    "categories": [
+      { "name": "Category A", "ages": ["U8", "U11", "U14"] },
+      { "name": "Category B", "ages": ["U17", "U19"] }
+    ],
+    "fee": 100,
+    "status": "published",
+    "contact": "+91 96341 91983"
+  }
+]

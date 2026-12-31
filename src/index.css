@@ -1,0 +1,85 @@
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'DM Sans', 'Segoe UI', sans-serif;
+  --font-display: 'Space Grotesk', 'Segoe UI', sans-serif;
+  --text-page: clamp(2.625rem, 5.35vw, 4.5rem);
+  --text-page--line-height: 1.02;
+  --text-section: clamp(2.125rem, 3.55vw, 3.375rem);
+  --text-section--line-height: 1.04;
+  --text-subhead: clamp(1.625rem, 2.25vw, 2.125rem);
+  --text-subhead--line-height: 1.12;
+  --text-lede: clamp(1.125rem, 1.6vw, 1.375rem);
+  --text-lede--line-height: 1.48;
+  --text-ui: .975rem;
+  --text-ui--line-height: 1.25;
+  --text-note: .9375rem;
+  --text-note--line-height: 1.4;
+  --color-night: #100E21;
+  --color-evergreen: var(--color-night);
+  --color-paper: #FFFBF5;
+  --color-surface: #F6F1F0;
+  --color-ink: #17152A;
+  --color-muted: #59556B;
+  --color-gold: #FFB474;
+  --color-rule: #DDD8E2;
+  --color-mist: #E0DFEA;
+  --color-terracotta: #91421B;
+}
+
+/* Keep the event detail column narrower than an overflowable player table on phones. */
+main div.grid.gap-8 > div:first-child { min-width: 0; }
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-size: 1.0625rem;
+    line-height: 1.55;
+  }
+
+  button:not(:disabled), summary {
+    cursor: pointer;
+  }
+
+  body:has(dialog[open]) {
+    overflow: hidden;
+  }
+
+  :where(a, button, input, select, textarea, summary, [role='button'], [role='tab']):focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 3px;
+  }
+
+  :where(a, button):focus-visible {
+    box-shadow: 0 0 0 2px var(--color-gold);
+  }
+
+  @supports (interpolate-size: allow-keywords) {
+    details { interpolate-size: allow-keywords; }
+    details::details-content {
+      block-size: 0;
+      overflow: clip;
+      transition: block-size 180ms ease, content-visibility 180ms allow-discrete;
+    }
+    details[open]::details-content { block-size: auto; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after,
+    details::details-content {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
