@@ -746,12 +746,15 @@ export default function App() {
     return () => { window.removeEventListener('popstate', onPop); history.scrollRestoration = originalRestoration }
   }, [])
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     document.title = `${event?.name ?? pageTitle[route.path] ?? (detail ? 'Event unavailable' : 'Page not found')} | ${academy}`
+  }, [event?.name, route.path, detail])
+
+  useLayoutEffect(() => {
     if (first.current) { first.current = false; return }
     main.current?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })
     window.scrollTo(0, restoring.current ? positions.current.get(route.key) ?? 0 : 0)
-  }, [route, event, detail])
+  }, [route])
 
   function follow(e: MouseEvent<HTMLDivElement>) {
     if (e.defaultPrevented || !plainClick(e)) return
