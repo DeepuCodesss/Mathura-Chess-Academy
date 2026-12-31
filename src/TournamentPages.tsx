@@ -19,8 +19,26 @@ function useRefresh(slug: string) {
   const [event, setEvent] = useState<Tournament | null>(null)
   const [players, setPlayers] = useState<Player[]>([])
   const [error, setError] = useState('')
-  useEffect(() => { let alive = true; const load = async () => { try { const [eventBody, roster] = await Promise.all([api(`/api/events/${encodeURIComponent(slug)}`), api(`/api/events/${encodeURIComponent(slug)}/players`)]); if (alive) { setEvent(eventBody.event); setPlayers(roster.players || []); setError('') } } catch (e) { if (alive) setError((e as Error).message) } }; void load(); const timer = window.setInterval(load, 10000); return () => { alive = false; window.clearInterval(timer) } }, [slug])
-  return { event, players, error }
+  useEffect(() => {
+    let alive = true
+    const loadEvent = async () => {
+      try {
+        const body = await api(`/api/events/${encodeURIComponent(slug)}`)
+        if (alive) { setEvent(body.event); setError('') }
+      } catch (e) { if (alive) setError((e as Error).message) }
+    }
+    const loadPlayers = async () => {
+      try {
+        const body = await api(`/api/events/${encodeURIComponent(slug)}/players`)
+        if (alive) setPlayers(current => JSON.stringify(current) === JSON.stringify(body.players || []) ? current : body.players || [])
+      } catch { /* Keep the last published roster visible during a temporary network issue. */ }
+    }
+    void loadEvent()
+    void loadPlayers()
+    const timer = window.setInterval(loadPlayers, 10000)
+    return () => { alive = false; window.clearInterval(timer) }
+  }, [slug])
+  return { event, players, error, refresh: () => { void api(`/api/events/${encodeURIComponent(slug)}/players`).then(body => setPlayers(body.players || [])).catch(() => {}) } }
 }
 function Card({ event }: { event: Tournament }) {
   return <article className="border-t border-rule py-6 md:grid md:grid-cols-[1fr_auto] md:items-center md:gap-6">
@@ -53,6 +71,13 @@ function ageAtCutoff(dateOfBirth: string, cutoff: string) {
   if (dob.getTime() > Date.UTC(cutoffYear, cutoffMonth - 1, cutoffDay)) return ''
   return cutoffYear - year - (cutoffMonth < month || (cutoffMonth === month && cutoffDay < day) ? 1 : 0)
 }
+function ageGroupFor(age: number, categories: Tournament['categories']) {
+  for (const category of categories) {
+    const rule = category.ageRules?.find(item => (item.minAge == null || age >= item.minAge) && (item.maxAge == null || age <= item.maxAge))
+    if (rule) return { categoryName: category.name, ageGroup: rule.label }
+  }
+  return null
+}
 function Registration({ event, refresh }: { event: Tournament; refresh: () => void }) {
   const [form, setForm] = useState({ playerName: '', dateOfBirth: '', age: '', categoryName: '', ageGroup: '', phone: '', fideId: '', aicfId: '', address: '', sex: '', guardianApproved: false, publicOptIn: true, publicName: '', publicShowFide: false, publicShowClub: false })
   const [entry, setEntry] = useState<any>(null)
@@ -62,8 +87,7 @@ function Registration({ event, refresh }: { event: Tournament; refresh: () => vo
   const [busy, setBusy] = useState(false)
   const [step, setStep] = useState<'details' | 'review'>('details')
   const [paymentSubmitted, setPaymentSubmitted] = useState(false)
-  const minor = Number(form.age) < 18
-  const selectedCategory = event.categories.find(category => category.name === form.categoryName)
+  const minor = form.age !== '' && Number(form.age) < 18
   const cutoff = event.eligibilityCutoff || event.starts
   const cutoffDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(cutoff))
 
@@ -148,24 +172,25 @@ function Registration({ event, refresh }: { event: Tournament; refresh: () => vo
     <h2 className="font-display text-2xl font-bold">Enter this tournament</h2>
     <p className="mt-1 text-muted">{money(event.fee)} entry fee{event.capacity != null ? ` ? ${event.spotsRemaining} places remaining` : ''}. DOB, mobile, and address stay private to the organiser.</p>
     <div className="mt-5 grid gap-4 sm:grid-cols-2">
-      <label className="text-sm font-bold">Player name<input required minLength={2} className={input} value={form.playerName} onChange={e => setForm({ ...form, playerName: e.target.value })} /></label>
-      <label className="text-sm font-bold">Date of birth<input required type="date" min="1900-01-01" max={cutoffDate} className={input} value={form.dateOfBirth} onChange={e => { const value = e.target.value; const age = ageAtCutoff(value, cutoff); setForm({ ...form, dateOfBirth: value, age: age === '' ? '' : String(age) }) }} /></label>
-      <label className="text-sm font-bold">Category<select required className={input} value={form.categoryName} onChange={e => setForm({ ...form, categoryName: e.target.value, ageGroup: '' })}><option value="">Choose category</option>{event.categories.map(category => <option key={category.name}>{category.name}</option>)}</select></label>
-      <label className="text-sm font-bold">Age group<select required className={input} value={form.ageGroup} onChange={e => setForm({ ...form, ageGroup: e.target.value })}><option value="">Choose age group</option>{(selectedCategory?.ages || []).map(age => <option key={age}>{age}</option>)}</select></label>
-      <label className="text-sm font-bold">Parent or guardian mobile for a minor; player mobile for an adult<input required type="tel" autoComplete="tel" className={input} value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} /></label>
-      <label className="text-sm font-bold">FIDE ID (optional)<input className={input} value={form.fideId} onChange={e => setForm({ ...form, fideId: e.target.value })} /></label>
-      <label className="text-sm font-bold">AICF ID (optional)<input className={input} value={form.aicfId} onChange={e => setForm({ ...form, aicfId: e.target.value })} /></label>
-      <label className="text-sm font-bold">Sex (optional)<select className={input} value={form.sex} onChange={e => setForm({ ...form, sex: e.target.value })}><option value="">Choose if you want</option><option value="male">Male</option><option value="female">Female</option><option value="prefer not to say">Prefer not to say</option></select></label>
-      <label className="text-sm font-bold sm:col-span-2">Address (private)<textarea className={input} rows={2} value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} /></label>
+      <label className="text-sm font-bold">Player name<input required minLength={2} className={input} value={form.playerName} onChange={e => setForm(current => ({ ...current, playerName: e.target.value }))} /></label>
+      <label className="text-sm font-bold">Date of birth<input required type="date" min="1900-01-01" max={cutoffDate} className={input} value={form.dateOfBirth} onChange={e => { const dateOfBirth = e.target.value; const age = ageAtCutoff(dateOfBirth, cutoff); const match = age === '' ? null : ageGroupFor(age, event.categories); setForm(current => ({ ...current, dateOfBirth, age: age === '' ? '' : String(age), categoryName: match?.categoryName || '', ageGroup: match?.ageGroup || '', guardianApproved: age !== '' && age < 18 ? current.guardianApproved : false })) }} /></label>
+      <label className="text-sm font-bold">Age at tournament date<input readOnly className={`${input} read-only:bg-surface`} value={form.age || 'Enter date of birth'} /></label>
+      <label className="text-sm font-bold">Automatically selected category and age group<input readOnly required className={`${input} read-only:bg-surface`} value={form.ageGroup ? `${form.categoryName} · ${form.ageGroup}` : form.dateOfBirth ? 'No configured age group matches this age' : 'Enter date of birth first'} /></label>
+      <label className="text-sm font-bold">Parent or guardian mobile for a minor; player mobile for an adult<input required type="tel" autoComplete="tel" className={input} value={form.phone} onChange={e => setForm(current => ({ ...current, phone: e.target.value }))} /></label>
+      <label className="text-sm font-bold">FIDE ID (optional)<input className={input} value={form.fideId} onChange={e => setForm(current => ({ ...current, fideId: e.target.value }))} /></label>
+      <label className="text-sm font-bold">AICF ID (optional)<input className={input} value={form.aicfId} onChange={e => setForm(current => ({ ...current, aicfId: e.target.value }))} /></label>
+      <label className="text-sm font-bold">Sex (optional)<select className={input} value={form.sex} onChange={e => setForm(current => ({ ...current, sex: e.target.value }))}><option value="">Choose if you want</option><option value="male">Male</option><option value="female">Female</option><option value="prefer not to say">Prefer not to say</option></select></label>
+      <label className="text-sm font-bold sm:col-span-2">Address (private)<textarea className={input} rows={2} value={form.address} onChange={e => setForm(current => ({ ...current, address: e.target.value }))} /></label>
     </div>
-    {minor && <label className="mt-4 flex gap-3 text-sm"><input required type="checkbox" checked={form.guardianApproved} onChange={e => setForm({ ...form, guardianApproved: e.target.checked })} />Parent or guardian approves this entry.</label>}
+    {form.age !== '' && !form.ageGroup && <p role="status" className="mt-3 text-sm font-semibold text-terracotta">This age does not match an age group configured for this tournament. Please contact the organiser.</p>}
+    {minor && <label className="mt-4 flex gap-3 text-sm"><input required type="checkbox" checked={form.guardianApproved} onChange={e => setForm(current => ({ ...current, guardianApproved: e.target.checked }))} />Parent or guardian approves this entry.</label>}
     <fieldset className="mt-5 border-t border-rule pt-4"><legend className="font-bold">Public player list</legend><label className="mt-3 flex gap-3 text-sm"><input type="checkbox" checked={form.publicOptIn} onChange={e => setForm({ ...form, publicOptIn: e.target.checked })} />Show the player's chosen name, sex, and provided FIDE or AICF ID publicly after payment is confirmed.</label>{form.publicOptIn && <label className="mt-3 block text-sm font-bold">Public display name<input required minLength={2} className={input} value={form.publicName || form.playerName} onChange={e => setForm({ ...form, publicName: e.target.value })} /></label>}</fieldset>
     <label className="mt-5 flex gap-3 text-sm"><input required type="checkbox" />I confirm these details are accurate and agree to the event rules.</label>
     <button className={`${button} mt-5`} disabled={busy || !event.registrationOpen}>{busy ? 'Submitting?' : 'Review entry'}</button>
     {message && <p role="alert" className="mt-3 font-semibold text-terracotta">{message}</p>}
   </form>
 }
-function EventDetail({ event, players }: { event: Tournament; players: Player[] }) {
+function EventDetail({ event, players, refresh }: { event: Tournament; players: Player[]; refresh: () => void }) {
   const [tab, setTab] = useState<'players' | 'results'>('players')
   const registerHref = event.registrationMode === 'native' && event.registrationOpen
     ? '#registration'
@@ -228,7 +253,7 @@ function EventDetail({ event, players }: { event: Tournament; players: Player[] 
           </div>
           {tab === 'players' ? <Players players={players} /> : <Results event={event} />}
         </div>
-        {event.registrationMode === 'native' && event.registrationOpen && <div className="mt-10" id="registration"><Registration event={event} refresh={() => {}} /></div>}
+        {event.registrationMode === 'native' && event.registrationOpen && <div className="mt-10" id="registration"><Registration event={event} refresh={refresh} /></div>}
       </main>
     </div>
   </div>
@@ -250,9 +275,9 @@ function Players({ players }: { players: Player[] }) {
 function Results({event}:{event:Tournament}){const [group,setGroup]=useState('');const [round,setRound]=useState(0);const [data,setData]=useState<any>(null);useEffect(()=>{let active=true;const query=new URLSearchParams();if(group)query.set('group',group);if(round)query.set('round',String(round));void api(`/api/events/${event.slug}/results?${query}`).then(value=>{if(active){setData(value);if(!group&&value.selectedGroup)setGroup(value.selectedGroup);if(!round&&value.selectedRound)setRound(value.selectedRound)}}).catch(()=>{});return()=>{active=false}},[event.slug,group,round]);return <div className="mt-4">{event.results?.sources?.length?<div className="space-y-3">{event.results.sources.map((source,i)=><a key={i} href={source.url} target="_blank" rel="noreferrer" className="block rounded border border-rule p-4 font-semibold hover:bg-surface">{source.groupName} official results ↗<span className="mt-1 block text-xs font-normal text-muted">{source.last_success_at?`Last refreshed ${dt(source.last_success_at)}`:'Source link'}{source.provider==='chess.com'?' · Chess.com online ratings are separate from FIDE ratings':''}</span></a>)}</div>:null}{data?.groups?.length>0&&<div className="mt-5"><div className="flex flex-wrap gap-3"><label className="text-sm font-bold">Group<select className={input} value={data.selectedGroup} onChange={e=>{setGroup(e.target.value);setRound(0)}}>{data.groups.map((item:string)=><option key={item}>{item}</option>)}</select></label>{data.rounds?.length>0&&<label className="text-sm font-bold">Round<select className={input} value={data.selectedRound} onChange={e=>setRound(Number(e.target.value))}>{data.rounds.map((item:number)=><option key={item} value={item}>{item}</option>)}</select></label>}</div>{data.standings?.length>0&&<><h3 className="mt-5 font-display text-xl font-bold">Standings</h3><TableResults rows={data.standings}/></>}{data.pairings?.length>0&&<><h3 className="mt-5 font-display text-xl font-bold">Pairings · round {data.selectedRound}</h3><div className="mt-2 space-y-1">{data.pairings.map((pair: any,i:number)=><p key={i} className="border-b border-rule py-2 text-sm">Board {pair.board||i+1} · {pair.white} — {pair.black} · <strong>{pair.result||'Pending'}</strong></p>)}</div></>}</div>}{!data?.standings?.length&&!event.results?.sources?.length&&<p className="py-5 text-muted">Official standings will appear here when the organiser publishes results.</p>}</div>}
 function TableResults({rows}:{rows:any[]}){return <div className="mt-2 overflow-x-auto"><table className="w-full border-collapse text-left text-sm"><thead><tr className="border-b border-rule text-muted"><th className="py-2 pr-3">Rank</th><th className="py-2 pr-3">Player</th><th className="py-2">Points</th></tr></thead><tbody>{rows.map((row,i)=><tr key={`${row.name}-${i}`} className="border-b border-rule"><td className="py-2 pr-3">{row.rank||'—'}</td><td className="py-2 pr-3">{row.name}{row.fideId?` · FIDE ${row.fideId}`:''}</td><td>{row.points??'—'}</td></tr>)}</tbody></table></div>}
 export function TournamentRoute({ slug, events }: { slug: string; events: Tournament[] }) {
-  const {event: live,players,error }=useRefresh(slug); const event=live||events.find(item=>item.slug===slug)
+  const {event: live,players,error,refresh }=useRefresh(slug); const event=live||events.find(item=>item.slug===slug)
   useEffect(()=>{if(location.hash==='#registration')requestAnimationFrame(()=>document.getElementById('registration')?.scrollIntoView({behavior:'smooth',block:'start'}))},[slug,event?.registrationMode])
-  return event?<EventDetail event={event} players={players}/>:<div className={`${wrap} py-16`}><h1 className="font-display text-3xl font-bold">Tournament unavailable</h1><p className="mt-2 text-muted">{error||'This event is not published.'}</p><a className="mt-4 inline-block font-bold underline" href="/tournaments">See all tournaments</a></div>
+  return event?<EventDetail event={event} players={players} refresh={refresh}/>:<div className={`${wrap} py-16`}><h1 className="font-display text-3xl font-bold">Tournament unavailable</h1><p className="mt-2 text-muted">{error||'This event is not published.'}</p><a className="mt-4 inline-block font-bold underline" href="/tournaments">See all tournaments</a></div>
 }
 export function RegistrationStatus({ token }: { token: string }) {
   const [data, setData] = useState<any>(null)

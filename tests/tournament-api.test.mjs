@@ -52,6 +52,11 @@ test('public reads, organiser access, stable links, and event lifecycle', async 
   assert.equal(publicStart.body.events[0].fee, 100)
   assert.equal(publicStart.body.events[0].registrationMode, 'native')
   assert.equal(publicStart.body.events[0].registrationOpen, true)
+  assert.deepEqual(publicStart.body.events[0].categories[0].ageRules, [
+    { label: 'U8', minAge: 0, maxAge: 7 },
+    { label: 'U11', minAge: 8, maxAge: 10 },
+    { label: 'U14', minAge: 11, maxAge: 13 },
+  ])
   assert.equal(publicStart.body.events[0].resultsAUrl, 'https://s2.chess-results.com/tnr1572533.aspx?lan=1&SNode=S0')
   assert.equal((await call('/api/organiser/events')).status, 401)
 
