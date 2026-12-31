@@ -4,7 +4,7 @@ import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { createPostgresDatabase } from './postgres.mjs'
 import { saveUpload, readUpload, removeUpload } from './uploads.mjs'
-import { fetchTournamentImport, parseTournamentUrl, previewTabularImport } from './importers.mjs'
+import { fetchTournamentImport, normalizeHeading, parseTournamentUrl, previewTabularImport } from './importers.mjs'
 
 const statuses = new Set(['draft', 'published', 'open', 'closed', 'cancelled', 'archived'])
 const registrationRate = new Map()

@@ -2,7 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import * as XLSX from '@stackline/xlsx'
-import { extractChessResults, parseTournamentUrl, previewTabularImport } from '../server/importers.mjs'
+import { extractChessResults, normalizeHeading, parseTournamentUrl, previewTabularImport } from '../server/importers.mjs'
+
+test('import heading normalization is available to the event conflict checker', () => {
+  assert.equal(normalizeHeading('Category–A / Rapid'), 'category a rapid')
+})
 
 test('provider URL recogniser accepts Chess-Results subdomains and query strings', () => {
   assert.deepEqual(parseTournamentUrl('https://s2.chess-results.com/tnr1572533.aspx?lan=1&art=1'), {

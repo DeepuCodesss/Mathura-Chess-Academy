@@ -98,7 +98,7 @@ async function fetchBounded(urlString, allowedHost) {
 }
 
 function text(element) { return (element?.text || '').replace(/\s+/g, ' ').trim() }
-function normalizeHeading(value) { return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() }
+export function normalizeHeading(value) { return String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() }
 function numeric(value) {
   const cleaned = String(value || '').replace(/[, ]/g, '')
   return /^\d+(?:\.\d+)?$/.test(cleaned) ? Number(cleaned) : null
