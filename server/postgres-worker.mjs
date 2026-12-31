@@ -3,7 +3,11 @@ import pg from 'pg'
 
 const { Client } = pg
 pg.types.setTypeParser(20, value => Number(value))
-const client = new Client({ connectionString: workerData.connectionString, ssl: { rejectUnauthorized: true }, connectionTimeoutMillis: 15000, statement_timeout: 30000 })
+// Supabase documents `sslmode=require` for encrypted pooler connections. When
+// a root certificate is supplied, also verify the server certificate.
+const databaseCa = workerData.databaseCa.replace(/\\n/g, '\n')
+const ssl = databaseCa ? { ca: databaseCa, rejectUnauthorized: true } : { rejectUnauthorized: false }
+const client = new Client({ connectionString: workerData.connectionString, ssl, connectionTimeoutMillis: 15000, statement_timeout: 30000 })
 let connectionError
 try { await client.connect() } catch (error) { connectionError = error }
 

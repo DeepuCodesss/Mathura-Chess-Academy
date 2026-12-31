@@ -36,7 +36,7 @@ export function createPostgresDatabase(root) {
   const shared = new SharedArrayBuffer(RESPONSE_BYTES + 4)
   const signal = new Int32Array(shared, 0, 1)
   const bytes = new Uint8Array(shared, 4)
-  const worker = new Worker(workerPath, { workerData: { connectionString, supabaseUrl, serviceKey, bucket } })
+  const worker = new Worker(workerPath, { workerData: { connectionString, supabaseUrl, serviceKey, bucket, databaseCa: process.env.SUPABASE_DB_CA || '' } })
   worker.on('error', error => process.stderr.write(`Postgres worker error: ${error.message}\n`))
 
   function request(kind, details = {}) {
