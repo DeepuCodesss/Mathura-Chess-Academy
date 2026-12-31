@@ -239,7 +239,7 @@ function normalize(input) {
   if (payment.upiId && !/^[\w.-]{2,256}@[\w.-]{2,64}$/.test(payment.upiId)) throw new Error('Enter a valid UPI ID.')
   const resultsInput = input.results && typeof input.results === 'object' ? input.results : {}
   const results = {
-    sources: Array.isArray(resultsInput.sources) ? resultsInput.sources.slice(0, 12).map(item => ({ groupName: String(item.groupName || '').trim().slice(0, 80), url: validUrl(String(item.url || '').trim(), 'Results source URL') })) : [],
+    sources: Array.isArray(resultsInput.sources) ? resultsInput.sources.flatMap((item, index) => { const url = String(item.url || '').trim(); return url ? [{ groupName: String(item.groupName || '').trim().slice(0, 80) || `Section ${index + 1}`, url: validUrl(url, 'Results source URL') }] : [] }) : [],
     lastUpdated: String(resultsInput.lastUpdated || '').trim(), standingsAvailable: Boolean(resultsInput.standingsAvailable),
   }
   return {
@@ -1138,6 +1138,15 @@ export function tournamentApi(root) {
         const id = Number(match[1])
         const current = getEvent(database(), id)
         if (!current) return json(res, 404, { error: 'Event not found.' })
+        if (method === 'DELETE' && !match[2]) {
+          const event = fromRow(current)
+          const uploads = database().prepare('SELECT upload_key FROM uploads WHERE tournament_id=? OR registration_id IN (SELECT id FROM registrations WHERE tournament_id=?)').all(id,id)
+          for (const upload of uploads) removeUpload(root,database(),upload.upload_key)
+          const counts = { registrations: database().prepare('SELECT COUNT(*) AS count FROM registrations WHERE tournament_id=?').get(id).count, sources: database().prepare('SELECT COUNT(*) AS count FROM import_sources WHERE tournament_id=?').get(id).count }
+          database().prepare('DELETE FROM tournaments WHERE id=?').run(id)
+          audit(database(),actor,'tournament-deleted','tournament',id,'Organiser permanently deleted tournament',{name:event.name,slug:event.slug,...counts},{})
+          return json(res,200,{ok:true,deleted:{id,name:event.name,slug:event.slug}})
+        }
         if (method === 'POST' && match[2] && match[2] !== 'open') {
           const nextStatus = { publish: 'published', close: current.status === 'cancelled' ? 'cancelled' : 'published', cancel: 'cancelled', archive: 'archived' }[match[2]]
           const nextMode = match[2] === 'close' || match[2] === 'cancel' || match[2] === 'archive' ? 'closed' : current.registration_mode

@@ -95,6 +95,26 @@ test('public reads, organiser access, stable links, and event lifecycle', async 
   assert.equal(publicEvent.registrationUrl, 'https://example.com/form')
   assert.equal((await call('/api/events/winter-open')).body.event.slug, 'winter-open')
 
+  const multiSection = await call('/api/organiser/events', { method: 'POST', cookie: organiserCookie, body: {
+    slug: 'multi-section-delete-test', name: 'Multi Section Delete Test', starts: '2027-02-04T09:30:00+05:30',
+    categories: [{ name: 'Open', ages: ['Open'] }], fee: 0, status: 'published', registrationMode: 'native',
+    results: { sources: [
+      { groupName: 'Under 10', url: 'https://example.com/under-10' },
+      { groupName: 'Under 14', url: 'https://example.com/under-14' },
+      { groupName: 'Open', url: 'https://example.com/open' },
+    ] },
+  } })
+  assert.equal(multiSection.status, 201, JSON.stringify(multiSection.body))
+  const multiSectionId = multiSection.body.event.id
+  assert.equal(multiSection.body.event.results.sources.length, 3)
+  await call(`/api/organiser/events/${multiSectionId}/publish`, { method: 'POST', cookie: organiserCookie })
+  const visibleSections = await call('/api/events/multi-section-delete-test')
+  assert.deepEqual(visibleSections.body.event.results.sources.map(source => source.groupName), ['Under 10', 'Under 14', 'Open'])
+  const deleted = await call(`/api/organiser/events/${multiSectionId}`, { method: 'DELETE', cookie: organiserCookie })
+  assert.equal(deleted.status, 200, JSON.stringify(deleted.body))
+  assert.equal(deleted.body.deleted.name, 'Multi Section Delete Test')
+  assert.equal((await call('/api/events/multi-section-delete-test')).status, 404)
+
   await call(`/api/organiser/events/${id}/close`, { method: 'POST', cookie: organiserCookie })
   const closed = (await call('/api/events')).body.events.find(event => event.slug === 'winter-open')
   assert.equal(closed.registrationMode, 'closed')
