@@ -12,10 +12,6 @@ export const levels = [
   { name: 'Not sure', note: 'Tell Arjun what your child already enjoys about chess. He can help you decide where to start.', draft: 'Hi Arjun, I’m not sure which chess batch would suit my child. Could we arrange a visit and talk through the options?' },
 ] as const
 export type Level = '' | (typeof levels)[number]['name']
-export const coaches = [
-  { name: 'Shiva Gautam', role: 'Chess coach', photo: '02-Shiva-portrait.jpg', width: 1102, height: 1427, fide: '25174304', link: 'FIDE Rapid 1798 · Dec 2026', bio: 'Shiva teaches in Hindi and English. He helps players spot tactics and review the moves they made in their own games.' },
-  { name: 'Arjun Arora', role: 'Coach & admissions', photo: '03-Arjun-portrait.jpg', width: 1136, height: 1385, fide: '531092837', link: 'FIDE profile · 531092837', bio: 'Arjun helps families choose a batch and has helped organise local chess tournaments.' },
-] as const
 export const routes = [
   ['About', '/about'], ['Classes & fees', '/classes'], ['Coaches', '/coaches'], ['Practice', '/practice'], ['Tournaments', '/tournaments'], ['Visit us', '/visit'],
 ] as const

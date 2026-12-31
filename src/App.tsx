@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
-import { academy, address, affiliation, area, coaches, defaultDraft, eventDate, eventPath, events as initialEvents, eventStatus, feeAmount, levels, maps, phone, privatePreview, reportingTime, routes, schedule, tel, tournamentDraft, training, visitDraft, whatsapp } from './academy'
+import { academy, address, affiliation, area, defaultDraft, eventDate, eventPath, events as initialEvents, eventStatus, feeAmount, levels, maps, phone, privatePreview, reportingTime, routes, schedule, tel, tournamentDraft, training, visitDraft, whatsapp } from './academy'
 import type { Level, Tournament } from './academy'
 import Organiser from './Organiser'
 import { RegistrationStatus, TournamentIndex, TournamentRoute } from './TournamentPages'
+import { coachProfiles } from './coach-data'
+import { CoachOverview, CoachProfile } from './CoachPages'
 
 const wrap = 'mx-auto w-full max-w-[calc(1280px+11vw)] px-5 md:px-[5.5vw]'
 const title = 'font-display text-page font-bold tracking-[-.046em] text-balance'
@@ -21,7 +23,7 @@ const feeType = 'font-display text-[clamp(2.875rem,5vw,4rem)] leading-none font-
 const lightOutline = `${button} border border-paper/45 text-paper hover:bg-white/10`
 const boardBefore = '04-Lesson-before.svg'
 const boardAfter = '05-Lesson-after.svg'
-const arjun = coaches[1]
+const arjun = coachProfiles.find(coach => coach.slug === 'arjun-arora')!
 const boardAlt = 'White to move, with White at the bottom. White king e1, white rooks a1 and b7, black king g8.'
 const answerAlt = 'After Ra8#, with White at the bottom. White king e1, white rooks a8 and b7, black king g8. Checkmate.'
 
@@ -30,6 +32,7 @@ const icons = {
   menu: 'M4 7h16M4 12h16M4 17h16', close: 'm6 6 12 12M18 6 6 18',
   plus: 'M5 12h14M12 5v14', minus: 'M5 12h14',
   pin: 'M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z M15 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+  trophy: 'M8 21h8m-4-4v4M7 4h10v5a5 5 0 0 1-10 0V4ZM7 6H4v2a4 4 0 0 0 4 4m9-6h3v2a4 4 0 0 1-4 4',
 }
 function Icon({ name, size = 20 }: { name: keyof typeof icons; size?: number }) {
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d={icons[name]} /></svg>
@@ -117,7 +120,7 @@ function Header({ path }: { path: string }) {
   const trigger = useRef<HTMLButtonElement>(null)
   const closeButton = useRef<HTMLButtonElement>(null)
   const [menuOpen, setMenuOpen] = useState(false)
-  const active = (href: string) => path === href || (href === '/tournaments' && path.startsWith('/tournaments/'))
+  const active = (href: string) => path === href || (href === '/tournaments' && path.startsWith('/tournaments/')) || (href === '/coaches' && path.startsWith('/coaches/'))
   useEffect(() => { drawer.current?.close() }, [path])
   useEffect(() => {
     const media = matchMedia('(min-width: 1024px)')
@@ -161,10 +164,10 @@ function CoachesSummary({ headingId = 'home-coaches' }: { headingId?: string }) 
       <a href="/coaches" className={`${link} mt-3`}>Visit the Coaches page <Icon name="arrow" size={17} /></a>
     </div>
     <div className="grid gap-4 sm:grid-cols-2 sm:gap-6">
-      {coaches.map(coach => <div key={coach.name} className="flex min-w-0 items-center gap-4 border-t border-rule pt-4">
-        <Photo file={coach.photo} alt={coach.name} width={coach.width} height={coach.height} className="aspect-[.86] w-[68px] shrink-0 rounded-sm object-cover object-top lg:w-[84px]" />
-          <div><h3 className={itemTitle}>{coach.name}</h3><p className="mt-1 text-note text-muted">{coach.role}</p></div>
-      </div>)}
+      {coachProfiles.map(coach => <a key={coach.slug} href={`/coaches/${coach.slug}`} aria-label={`View ${coach.name}’s achievements`} className="group flex min-h-24 min-w-0 items-center gap-4 border-t border-rule py-3 no-underline transition-colors duration-200 hover:bg-surface/70 focus-visible:bg-surface/70 sm:px-2">
+        <span className="coach-portrait-frame aspect-[.86] w-[68px] shrink-0 overflow-hidden sm:w-[76px]"><img src={coach.photo} alt="" width={coach.width} height={coach.height} loading="lazy" className="h-full w-full object-cover object-top" /></span>
+        <span className="min-w-0"><span className="block font-display text-xl font-bold tracking-tight">{coach.name}</span><span className="mt-0.5 block text-note text-muted">{coach.role}</span><span className="mt-1 block text-sm font-bold text-terracotta">View achievements →</span></span>
+      </a>)}
     </div>
   </section>
 }
@@ -362,32 +365,14 @@ function Classes({ level, onLevel, onNavigate }: { level: Level; onLevel: (level
   </div>
 }
 
-function Coaches() {
-  return <div className={`${wrap} py-9 md:py-[60px]`}>
-    <div className="flex flex-wrap items-baseline justify-between gap-3 border-b border-rule pb-6 md:pb-8">
-      <h1 tabIndex={-1} className={title}>Your coaches</h1><p className="text-note font-medium text-muted">Ages 4–19 <span className="mx-2">·</span> Mathura</p>
-    </div>
-    <div className="grid gap-8 py-7 lg:grid-cols-2 lg:gap-12 lg:py-11">
-      {coaches.map((coach, i) => <article key={coach.name} className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] items-start gap-4 sm:gap-7 max-lg:[&+article]:border-t max-lg:[&+article]:border-rule max-lg:[&+article]:pt-7">
-        <Photo file={coach.photo} alt={coach.name} width={coach.width} height={coach.height} eager className="aspect-[.76] h-auto w-full object-cover object-top" />
-        <div className="flex h-full min-w-0 flex-col items-start">
-          <h2 className={subhead}>{coach.name}</h2><p className="mt-1 text-note font-semibold">{coach.role}</p>
-          <p className={`${quiet} mt-3 max-w-[34ch] text-note sm:text-base lg:mt-5`}>{coach.bio}</p>
-          <div className="mt-auto pt-3">
-            <a href={`https://ratings.fide.com/profile/${coach.fide}`} target="_blank" rel="noreferrer" className={link}>{coach.link} <Icon name="external" size={16} /></a>
-            {i === 1 && <div><a href={tel} className={`${link} whitespace-nowrap`}>{phone}</a></div>}
-          </div>
-        </div>
-      </article>)}
-    </div>
-    <div className="flex flex-wrap items-center justify-between gap-x-4 border-t border-rule pt-5"><p className={itemTitle}>Curious about how a chess lesson works?</p><a href="/practice" className={link}>Try the two-rook lesson <Icon name="arrow" size={17} /></a></div>
-  </div>
-}
+function Coaches() { return <CoachOverview /> }
 
 function ContactProfile({ larger = false }: { larger?: boolean }) {
   return <div className={`flex items-start gap-4 md:gap-6 ${larger ? 'md:items-center' : 'items-center'}`}>
-    <Photo file={arjun.photo} alt={arjun.name} width={arjun.width} height={arjun.height} eager className={`aspect-[.8] shrink-0 object-cover object-top ${larger ? 'w-[98px] md:w-[150px]' : 'w-[97px] md:w-[110px]'}`} />
-    <div className="min-w-0"><h2 className={subhead}>{arjun.name}</h2><p className="mt-1 text-note">{arjun.role}</p>{larger && <a href={tel} className={`${link} whitespace-nowrap tabular-nums`}>{phone}</a>}</div>
+    <a href="/coaches/arjun-arora" aria-label="View Arjun Arora’s achievements" className="coach-portrait-frame block aspect-[.8] w-[97px] shrink-0 overflow-hidden rounded-sm transition-shadow duration-200 hover:shadow-md md:w-[110px]">
+      <img src={arjun.photo} alt="" width={arjun.width} height={arjun.height} loading="lazy" className="h-full w-full object-cover object-top" />
+    </a>
+    <div className="min-w-0"><a href="/coaches/arjun-arora" className="block min-h-11 w-fit no-underline hover:text-terracotta"><h2 className={subhead}>{arjun.name}</h2><p className="mt-1 text-note">{arjun.role}</p><span className="text-sm font-bold text-terracotta">View achievements →</span></a>{larger && <a href={tel} className={`${link} whitespace-nowrap tabular-nums`}>{phone}</a>}</div>
   </div>
 }
 
@@ -680,6 +665,7 @@ export default function App() {
   const restoring = useRef(false)
   const first = useRef(true)
   const event = eventList.find(item => route.path === eventPath(item))
+  const coach = route.path.startsWith('/coaches/') ? coachProfiles.find(item => route.path === `/coaches/${item.slug}`) : undefined
   const detail = route.path.startsWith('/tournaments/')
   const dark = route.path === '/practice' || route.path === '/visit'
 
@@ -747,8 +733,8 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    document.title = `${event?.name ?? pageTitle[route.path] ?? (detail ? 'Event unavailable' : 'Page not found')} | ${academy}`
-  }, [event?.name, route.path, detail])
+    document.title = `${event?.name ?? (coach ? `${coach.name} · Achievements` : undefined) ?? pageTitle[route.path] ?? (detail ? 'Event unavailable' : 'Page not found')} | ${academy}`
+  }, [event?.name, coach?.name, route.path, detail])
 
   useLayoutEffect(() => {
     if (first.current) { first.current = false; return }
@@ -765,17 +751,17 @@ export default function App() {
     navigate(href)
   }
   const page = route.path === '/' ? <Home events={eventList} onNavigate={navigate} now={now} onRegister={onRegister} /> : route.path === '/classes' ? <Classes level={level} onLevel={setLevel} onNavigate={navigate} />
-    : route.path === '/about' ? <About /> : route.path === '/coaches' ? <Coaches /> : route.path === '/practice' ? <Practice />
+    : route.path === '/about' ? <About /> : route.path === '/coaches' ? <Coaches /> : coach ? <CoachProfile key={coach.slug} coach={coach} /> : route.path === '/practice' ? <Practice />
     : route.path === '/admissions' ? <Admissions route={route} manual={manualDraft} setManual={setManualDraft} />
     : route.path === '/tournaments' ? <TournamentIndex events={eventList} />
     : route.path === '/visit' ? <Visit onNavigate={navigate} /> : route.path === '/faq' ? <FAQ fee={route.hash === '#fees'} />
     : route.path === '/organiser' ? <Organiser />
     : route.path.startsWith('/registration-status/') ? <RegistrationStatus token={route.path.split('/').at(-1) || ''} />
     : detail ? <TournamentRoute slug={route.path.slice('/tournaments/'.length)} events={eventList} /> : <div className={`${wrap} py-14`}><h1 tabIndex={-1} className={title}>Page not found</h1><a href="/" className={`${link} mt-5`}>Return home <Icon name="arrow" /></a></div>
-  return <div onClick={follow} className="flex min-h-dvh flex-col">
+  return <div onClick={follow} className="flex min-h-dvh min-w-0 flex-col">
     <a href="#main" className="sr-only z-50 rounded bg-gold px-4 py-3 text-ink focus:not-sr-only focus:fixed focus:top-3 focus:left-3">Skip to content</a>
     <Header path={route.path} />
-    <main key={route.key} ref={main} id="main" tabIndex={-1} className={`flex-1 ${dark ? 'bg-night' : 'bg-paper'}`}>{page}</main>
+    <main key={route.key} ref={main} id="main" tabIndex={-1} className={`min-w-0 flex-1 ${dark ? 'bg-night' : 'bg-paper'}`}>{page}</main>
     <Footer />
     {registering && <RegistrationDialog event={registering} now={now} onDismiss={dismissRegistration} />}
   </div>

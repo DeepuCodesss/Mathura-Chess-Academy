@@ -31,6 +31,52 @@
 /* Keep the event detail column narrower than an overflowable player table on phones. */
 main div.grid.gap-8 > div:first-child { min-width: 0; }
 
+@layer components {
+  .coach-card {
+    transition: border-color 180ms ease, box-shadow 180ms ease;
+  }
+
+  .coach-portrait-frame {
+    position: relative;
+    isolation: isolate;
+    border: 1px solid color-mix(in srgb, var(--color-gold) 72%, var(--color-rule));
+    background: var(--color-surface);
+  }
+
+  .coach-portrait-frame::after {
+    position: absolute;
+    z-index: 1;
+    inset: 5px;
+    border: 1px solid rgb(255 251 245 / 78%);
+    content: '';
+    pointer-events: none;
+  }
+
+  .coach-portrait-frame::before {
+    position: absolute;
+    z-index: 2;
+    inset: 0;
+    background:
+      linear-gradient(var(--color-gold) 0 0) left top / 14px 2px no-repeat,
+      linear-gradient(var(--color-gold) 0 0) left top / 2px 14px no-repeat,
+      linear-gradient(var(--color-gold) 0 0) right top / 14px 2px no-repeat,
+      linear-gradient(var(--color-gold) 0 0) right top / 2px 14px no-repeat,
+      linear-gradient(var(--color-gold) 0 0) left bottom / 14px 2px no-repeat,
+      linear-gradient(var(--color-gold) 0 0) left bottom / 2px 14px no-repeat,
+      linear-gradient(var(--color-gold) 0 0) right bottom / 14px 2px no-repeat,
+      linear-gradient(var(--color-gold) 0 0) right bottom / 2px 14px no-repeat;
+    content: '';
+    pointer-events: none;
+  }
+
+  @media (hover: hover) {
+    .coach-card:hover {
+      border-color: color-mix(in srgb, var(--color-gold) 65%, var(--color-rule));
+      box-shadow: 0 8px 24px rgb(16 14 33 / 8%);
+    }
+  }
+}
+
 @layer base {
   html {
     -webkit-font-smoothing: antialiased;
