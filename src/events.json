@@ -10,6 +10,8 @@
     ],
     "fee": 100,
     "status": "published",
+    "registrationMode": "native",
+    "eligibilityCutoff": "2027-01-03T09:30:00+05:30",
     "contact": "+91 96341 91983",
     "resultsAUrl": "https://s2.chess-results.com/tnr1572533.aspx?lan=1&SNode=S0"
   }

@@ -120,17 +120,17 @@ function Registration({ event, refresh }: { event: Tournament; refresh: () => vo
     <p className="mt-2">Reference <strong>{entry.reference}</strong> ? {entry.statusLabel}</p>
     <p className="mt-2 text-muted">Keep this private status link to check your entry or correct payment details.</p>
     <a className="mt-3 inline-block font-semibold underline" href={`/registration-status/${entry.statusToken}`}>Open private entry status</a>
-    {entry.eligibilityReview && <p className="mt-4 rounded bg-surface p-3">The organiser must confirm age eligibility before payment. Do not pay yet.</p>}
+    {entry.eligibilityReview && <p className="mt-4 rounded bg-surface p-3">The organiser will review the age group and date of birth with your entry. You can complete payment now; the entry is not confirmed until the organiser approves it.</p>}
     {paymentSubmitted && <p className="mt-4 rounded bg-surface p-3">Payment under review. Do not make a second payment.</p>}
-    {entry.payment && !entry.eligibilityReview && !paymentSubmitted && <>
+    {entry.payment && !paymentSubmitted && <>
       <div className="mt-5 grid gap-5 border-t border-rule pt-5 sm:grid-cols-[180px_1fr]">
         <img src={entry.payment.qrUrl} alt="Tournament UPI payment QR" className="w-full max-w-[180px] rounded border border-rule" />
         <div><h3 className="font-bold">Pay {money(entry.payment.amount)} to {entry.payment.payeeName}</h3><p className="mt-1">UPI ID: <strong>{entry.payment.upiId}</strong></p><div className="mt-3 flex flex-wrap gap-3"><a className="font-semibold underline" href={`upi://pay?pa=${encodeURIComponent(entry.payment.upiId)}&pn=${encodeURIComponent(entry.payment.payeeName)}&am=${entry.payment.amount}&cu=INR&tn=${encodeURIComponent(entry.reference)}`}>Open UPI app</a><button type="button" className="font-semibold underline" onClick={() => navigator.clipboard?.writeText(entry.payment.upiId)}>Copy UPI ID</button></div><p className="mt-2 text-sm text-muted">Verify the payee and amount in your UPI app before paying.</p></div>
       </div>
       <form onSubmit={payment} className="mt-5 grid gap-4 border-t border-rule pt-5">
         <label className="text-sm font-bold">UPI transaction reference (UTR)<input className={input} value={utr} onChange={e => setUtr(e.target.value)} autoComplete="off" maxLength={50} required /></label>
-        <label className="text-sm font-bold">Optional payment screenshot<input className={input} type="file" accept="image/png,image/jpeg" onChange={e => setProof(e.target.files?.[0] || null)} /><span className="mt-1 block text-xs font-normal text-muted">Stored privately for the organiser.</span></label>
-        <button className={`${button} w-fit`} disabled={busy || !utr}>Submit payment details</button>
+        <label className="text-sm font-bold">Payment screenshot<input required className={input} type="file" accept="image/png,image/jpeg" onChange={e => setProof(e.target.files?.[0] || null)} /><span className="mt-1 block text-xs font-normal text-muted">Upload the receipt after paying. Stored privately for the organiser.</span></label>
+        <button className={`${button} w-fit`} disabled={busy || !utr || !proof}>Submit payment details</button>
       </form>
     </>}
     {message && <p role="status" className="mt-3 font-semibold">{message}</p>}
@@ -172,14 +172,14 @@ function EventDetail({ event, players }: { event: Tournament; players: Player[] 
     : event.registrationMode === 'external' && event.registrationOpen
       ? event.registrationUrl
       : event.registrationMode === 'enquiry' && event.contact
-        ? `tel:${event.contact.replace(/[^+\d]/g, '')}`
+        ? '#organiser-contact'
         : ''
-  const registerLabel = event.registrationMode === 'external' ? 'Register' : event.registrationMode === 'enquiry' ? 'Contact to register' : 'Register'
+  const registerLabel = event.registrationMode === 'enquiry' ? 'Ask organiser' : 'Register'
 
   return <div className={`${wrap} py-8 md:py-12`}>
     <a href="/tournaments" className="text-sm font-semibold underline">Back to tournaments</a>
-    <div className="mt-5 grid gap-8 lg:grid-cols-[220px_minmax(0,1fr)]">
-      <aside className="h-fit rounded border border-rule bg-night p-5 text-paper lg:sticky lg:top-5" aria-label="Tournament options">
+    <div className="mt-5 grid gap-8 lg:grid-cols-[minmax(0,1fr)_280px]">
+      <aside className="order-last h-fit rounded border border-rule bg-night p-5 text-paper lg:sticky lg:top-5" aria-label="Tournament options">
         <h2 className="font-display text-lg font-bold">Tournament options</h2>
         <div className="mt-4 grid gap-3">
           {event.brochureUrl
@@ -195,7 +195,7 @@ function EventDetail({ event, players }: { event: Tournament; players: Player[] 
         {event.contact && <p className="mt-4 text-xs text-mist">Organiser contact: {event.contact}</p>}
       </aside>
 
-      <main className="min-w-0">
+      <main className="order-first min-w-0">
         <p className="text-sm font-bold uppercase tracking-wide text-terracotta">{status(event)}{event.confirmedCount ? ` ? ${event.confirmedCount} players` : ''}</p>
         <h1 className="mt-2 font-display text-4xl font-bold tracking-tight md:text-6xl">{event.name}</h1>
         <p className="mt-4 text-xl">{date(event.starts)}</p>
@@ -220,6 +220,7 @@ function EventDetail({ event, players }: { event: Tournament; players: Player[] 
         {event.details?.eligibilityRules && <TextSection title="Eligibility">{event.details.eligibilityRules}</TextSection>}
         {event.details?.prizes && <TextSection title="Prizes">{event.details.prizes}</TextSection>}
         {event.details?.rules && <TextSection title="Rules and event information">{event.details.rules}</TextSection>}
+        {event.registrationMode === 'enquiry' && event.contact && <section id="organiser-contact" className="mt-7 scroll-mt-6 rounded border border-rule bg-white p-5"><h2 className="font-display text-xl font-bold">Ask the organiser</h2><p className="mt-2 text-muted">Contact the organiser for information about this tournament.</p><p className="mt-3 font-semibold">{event.contact}</p></section>}
         <div className="mt-10 border-t border-rule pt-5">
           <div className="flex gap-2">
             <button className={`min-h-11 px-4 font-bold ${tab === 'players' ? 'border-b-2 border-evergreen' : ''}`} onClick={() => setTab('players')}>Players ({players.length})</button>

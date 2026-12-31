@@ -35,11 +35,11 @@ function openDatabase(root) {
       }
     }
     const seedEvents = JSON.parse(readFileSync(path.join(root, 'src/events.json'), 'utf8'))
-    const insert = db.prepare(`INSERT OR IGNORE INTO tournaments(slug,name,occasion,starts,venue,directions_url,registration_deadline,categories_json,fee,status,registration_url,contact,brochure_url,results_a_url,results_b_url,created_at,updated_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    const insert = db.prepare(`INSERT OR IGNORE INTO tournaments(slug,name,occasion,starts,venue,directions_url,registration_deadline,categories_json,fee,status,registration_url,contact,brochure_url,results_a_url,results_b_url,registration_mode,eligibility_cutoff,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     const now = new Date().toISOString()
     for (const event of seedEvents) {
-      insert.run(event.slug,event.name,event.occasion || '',event.starts,event.venue || '',event.directionsUrl || '',event.registrationDeadline || '',JSON.stringify(event.categories),event.fee,event.status,event.registrationUrl || '',event.contact || '',event.brochureUrl || '',event.resultsAUrl || '',event.resultsBUrl || '',now,now)
+      insert.run(event.slug,event.name,event.occasion || '',event.starts,event.venue || '',event.directionsUrl || '',event.registrationDeadline || '',JSON.stringify(event.categories),event.fee,event.status,event.registrationUrl || '',event.contact || '',event.brochureUrl || '',event.resultsAUrl || '',event.resultsBUrl || '',event.registrationMode || 'enquiry',event.eligibilityCutoff || '',now,now)
     }
     return db
   }
@@ -63,11 +63,11 @@ function openDatabase(root) {
     }
   }
   const seedEvents = JSON.parse(readFileSync(path.join(root, 'src/events.json'), 'utf8'))
-  const insert = db.prepare(`INSERT OR IGNORE INTO tournaments(slug,name,occasion,starts,venue,directions_url,registration_deadline,categories_json,fee,status,registration_url,contact,brochure_url,results_a_url,results_b_url,created_at,updated_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+  const insert = db.prepare(`INSERT OR IGNORE INTO tournaments(slug,name,occasion,starts,venue,directions_url,registration_deadline,categories_json,fee,status,registration_url,contact,brochure_url,results_a_url,results_b_url,registration_mode,eligibility_cutoff,created_at,updated_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
   const now = new Date().toISOString()
   for (const event of seedEvents) {
-    insert.run(event.slug,event.name,event.occasion || '',event.starts,event.venue || '',event.directionsUrl || '',event.registrationDeadline || '',JSON.stringify(event.categories),event.fee,event.status,event.registrationUrl || '',event.contact || '',event.brochureUrl || '',event.resultsAUrl || '',event.resultsBUrl || '',now,now)
+    insert.run(event.slug,event.name,event.occasion || '',event.starts,event.venue || '',event.directionsUrl || '',event.registrationDeadline || '',JSON.stringify(event.categories),event.fee,event.status,event.registrationUrl || '',event.contact || '',event.brochureUrl || '',event.resultsAUrl || '',event.resultsBUrl || '',event.registrationMode || 'enquiry',event.eligibilityCutoff || '',now,now)
   }
   return db
 }
@@ -430,17 +430,15 @@ function registerNative(db, eventRow, input) {
     const count = activeCount(db, event.id)
     if (event.capacity != null && count >= event.capacity) throw Object.assign(new Error('This event is full. Contact the organiser about a possible exception.'), { statusCode: 409 })
     const eligibilityReview = !event.eligibilityCutoff || minAge == null || maxAge == null
-    const status = eligibilityReview ? 'eligibility-review' : event.fee > 0 ? 'reserved' : 'payment-review'
+    const status = event.fee > 0 ? 'reserved' : eligibilityReview ? 'eligibility-review' : 'payment-review'
     const now = new Date()
     const reservedUntil = new Date(now.getTime() + 20 * 60 * 1000).toISOString()
     const reference = entryReference()
     const inserted = db.prepare(`INSERT INTO registrations(tournament_id,reference,status,status_token_hash,submission_key,identity_key,player_name,age_at_cutoff,age_group,guardian_phone,fide_id,date_of_birth,aicf_id,address,sex,guardian_approved,public_opt_in,public_name,public_show_fide,public_show_club,public_show_aicf,public_show_sex,eligibility_review,source_type,club,reserved_until,created_at,updated_at)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'native',?,?,?,?)`).run(event.id, reference, status, tokenHash, submissionKey, identityKey, playerName, age, ageGroup, phone, fideId, dateOfBirth, aicfId, address, sex, minor ? 1 : 0, publicOptIn ? 1 : 0, publicDisplayName, showFideId ? 1 : 0, showClub ? 1 : 0, showAicfId ? 1 : 0, showSex ? 1 : 0, eligibilityReview ? 1 : 0, String(input.club || '').trim().slice(0, 120), reservedUntil, now.toISOString(), now.toISOString())
     const registrationId = Number(inserted.lastInsertRowid)
-    if (!eligibilityReview) {
-      db.prepare('INSERT INTO payments(registration_id,amount,method,status,created_at,updated_at) VALUES(?,?,?,?,?,?)')
-        .run(registrationId, event.fee, event.fee > 0 ? 'upi' : 'free', event.fee > 0 ? 'awaiting-payment' : 'submitted', now.toISOString(), now.toISOString())
-    }
+    db.prepare('INSERT INTO payments(registration_id,amount,method,status,created_at,updated_at) VALUES(?,?,?,?,?,?)')
+      .run(registrationId, event.fee, event.fee > 0 ? 'upi' : 'free', event.fee > 0 ? 'awaiting-payment' : 'submitted', now.toISOString(), now.toISOString())
     audit(db, `entrant:${reference}`, 'registration-created', 'registration', registrationId, '', {}, { status, group: ageGroup, fee: event.fee })
     db.exec('COMMIT')
     return { row: db.prepare('SELECT * FROM registrations WHERE id=?').get(registrationId), statusToken, event, idempotent: false }

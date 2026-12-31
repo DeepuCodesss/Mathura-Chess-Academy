@@ -50,6 +50,8 @@ test('public reads, organiser access, stable links, and event lifecycle', async 
   assert.equal(publicStart.status, 200)
   assert.equal(publicStart.body.events[0].slug, 'january-practice')
   assert.equal(publicStart.body.events[0].fee, 100)
+  assert.equal(publicStart.body.events[0].registrationMode, 'native')
+  assert.equal(publicStart.body.events[0].registrationOpen, true)
   assert.equal(publicStart.body.events[0].resultsAUrl, 'https://s2.chess-results.com/tnr1572533.aspx?lan=1&SNode=S0')
   assert.equal((await call('/api/organiser/events')).status, 401)
 
@@ -276,6 +278,8 @@ test('paid native registrations inherit the academy default QR and can restore i
   } })
   assert.equal(registration.status, 201)
   assert.equal(registration.body.payment.qrUrl, '/default-payment-qr.png')
+  assert.equal(registration.body.status, 'reserved')
+  assert.equal(registration.body.eligibilityReview, true)
 
   const customPayload = 'upi://pay?pa=mathura@icici&pn=Mathura%20Chess%20Academy'
   const customQr = await QRCode.toBuffer(customPayload, { type: 'png' })
