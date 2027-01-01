@@ -32,6 +32,52 @@
 main div.grid.gap-8 > div:first-child { min-width: 0; }
 
 @layer components {
+  .menu-control:focus-visible {
+    outline: 3px solid #FFFBF5;
+    outline-offset: 3px;
+    box-shadow: none;
+  }
+
+  .menu-glyph {
+    position: relative;
+    display: inline-block;
+    width: 18px;
+    height: 18px;
+    flex: 0 0 18px;
+  }
+
+  .menu-glyph-line {
+    position: absolute;
+    left: 0;
+    display: block;
+    height: 2px;
+    border-radius: 999px;
+    background: currentColor;
+    transition: transform 180ms ease, opacity 180ms ease;
+  }
+
+  .menu-glyph-top,
+  .menu-glyph-bottom {
+    width: 18px;
+  }
+
+  .menu-glyph-top { top: 3px; }
+  .menu-glyph-middle { top: 8px; width: 13px; }
+  .menu-glyph-bottom { bottom: 3px; }
+
+  .menu-glyph-open .menu-glyph-top {
+    transform: translateY(5px) rotate(45deg);
+  }
+
+  .menu-glyph-open .menu-glyph-middle {
+    opacity: 0;
+    transform: scaleX(.25);
+  }
+
+  .menu-glyph-open .menu-glyph-bottom {
+    transform: translateY(-5px) rotate(-45deg);
+  }
+
   .coach-card {
     transition: border-color 180ms ease, box-shadow 180ms ease;
   }
@@ -70,6 +116,10 @@ main div.grid.gap-8 > div:first-child { min-width: 0; }
   }
 
   @media (hover: hover) {
+    .menu-control:not([aria-expanded='true']):hover {
+      border-color: #D4A17A;
+    }
+
     .coach-card:hover {
       border-color: color-mix(in srgb, var(--color-gold) 65%, var(--color-rule));
       box-shadow: 0 8px 24px rgb(16 14 33 / 8%);

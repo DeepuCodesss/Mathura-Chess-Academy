@@ -112,6 +112,7 @@ function Header({ path }: { path: string }) {
     media.addEventListener('change', close)
     return () => media.removeEventListener('change', close)
   }, [])
+  const menuControlClass = `menu-control inline-flex min-h-11 min-w-[96px] shrink-0 items-center justify-center gap-[10px] rounded-[10px] border px-[14px] text-[15px] font-semibold leading-none transition-[background-color,border-color,color,transform] duration-150 active:scale-[.97] ${menuOpen ? 'border-gold bg-gold text-night' : 'border-[#AF805D] bg-[#211C2A] text-paper hover:border-[#D4A17A]'}`
   return <header className="border-b border-paper/20 bg-night text-paper">
     <div className={`${wrap} flex min-h-[68px] items-center justify-between gap-1 sm:gap-3 min-[1200px]:min-h-[84px] min-[1200px]:gap-5`}>
       <Wordmark />
@@ -120,16 +121,20 @@ function Header({ path }: { path: string }) {
       </nav>
       <div className="flex shrink-0 items-center gap-1 max-[374px]:gap-0 sm:gap-3">
         <a href="/admissions" aria-current={path === '/admissions' ? 'page' : undefined} className={`hidden min-h-11 shrink-0 items-center rounded-md border border-paper/35 px-2 text-xs font-bold no-underline transition-colors hover:border-gold hover:text-gold min-[1200px]:inline-flex min-[1200px]:min-h-12 min-[1200px]:gap-3 min-[1200px]:px-5 min-[1200px]:text-ui ${path === '/admissions' ? 'text-gold' : ''}`}>Admissions <Icon name="external" size={17} /></a>
-        <button ref={trigger} type="button" aria-label={menuOpen ? 'Close menu' : 'Open menu'} aria-haspopup="dialog" aria-expanded={menuOpen} aria-controls="mobile-menu" onClick={() => { drawer.current?.showModal(); setMenuOpen(true); closeButton.current?.focus({ preventScroll: true }) }} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-md bg-gold px-2.5 font-bold text-night hover:bg-gold/85 focus-visible:outline-night min-[375px]:px-3 min-[1200px]:hidden"><span>Menu</span><Icon name="menu" size={21} /></button>
+        <button ref={trigger} type="button" aria-label={menuOpen ? 'Close' : 'Menu'} aria-haspopup="dialog" aria-expanded={menuOpen} aria-controls="mobile-menu" onClick={() => { drawer.current?.showModal(); setMenuOpen(true); closeButton.current?.focus({ preventScroll: true }) }} className={`${menuControlClass} min-[1200px]:hidden`}><MenuGlyph open={menuOpen} /><span className="min-w-[2.67em] text-center">{menuOpen ? 'Close' : 'Menu'}</span></button>
       </div>
     </div>
     <dialog ref={drawer} id="mobile-menu" aria-labelledby="menu-title" onClose={() => { setMenuOpen(false); trigger.current?.focus({ preventScroll: true }) }} className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-[min(100%,380px)] max-w-none overflow-y-auto bg-night p-5 text-paper backdrop:bg-ink/65" onClick={e => { if (e.currentTarget === e.target) drawer.current?.close() }}>
-      <div className="sticky top-0 z-10 -mx-5 mb-3 flex items-center justify-between border-b border-paper/20 bg-night px-5 py-2"><h2 id="menu-title" className="font-display text-2xl font-bold">Menu</h2><button ref={closeButton} type="button" aria-label="Close menu" onClick={() => drawer.current?.close()} className="grid size-11 place-items-center"><Icon name="close" /></button></div>
+      <div className="sticky top-0 z-10 -mx-5 mb-3 flex items-center justify-between border-b border-paper/20 bg-night px-5 py-2"><h2 id="menu-title" className="font-display text-2xl font-bold">Menu</h2><button ref={closeButton} type="button" aria-label="Close" aria-expanded={menuOpen} aria-controls="mobile-menu" onClick={() => drawer.current?.close()} className={menuControlClass}><MenuGlyph open /><span className="min-w-[2.67em] text-center">Close</span></button></div>
       <nav aria-label="Mobile navigation" onClick={e => { if ((e.target as HTMLElement).closest('a')) drawer.current?.close() }}>
         {([['Home', '/'], ...routes, ['Admissions', '/admissions'], ['Parent FAQs', '/faq']] as const).map(([label, href]) => <a href={href} key={href} aria-current={active(href) ? 'page' : undefined} className={`flex min-h-12 items-center justify-between border-b border-paper/25 px-3 py-2 font-bold no-underline transition-colors hover:text-gold ${active(href) ? 'bg-paper/10 text-gold' : ''}`}>{label}<Icon name="arrow" size={17} /></a>)}
       </nav>
     </dialog>
   </header>
+}
+
+function MenuGlyph({ open }: { open: boolean }) {
+  return <span aria-hidden="true" className={`menu-glyph ${open ? 'text-night' : 'text-gold'}${open ? ' menu-glyph-open' : ''}`}><span className="menu-glyph-line menu-glyph-top" /><span className="menu-glyph-line menu-glyph-middle" /><span className="menu-glyph-line menu-glyph-bottom" /></span>
 }
 
 function SquareStop() {
