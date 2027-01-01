@@ -242,7 +242,7 @@ function Registration({ event, refresh }: { event: Tournament; refresh: () => vo
     {message && <p role="alert" className="mt-3 font-semibold text-terracotta">{message}</p>}
   </form>
 }
-function EventDetail({ event, players, playersReady, refresh, error }: { event: Tournament; players: Player[]; playersReady: boolean; refresh: () => void; error: string }) {
+function EventDetail({ event, players, playersReady, refresh, error, eventReady }: { event: Tournament; players: Player[]; playersReady: boolean; refresh: () => void; error: string; eventReady: boolean }) {
   const [tab, setTab] = useState<'players' | 'results'>('players')
   const full = event.capacity != null && event.spotsRemaining === 0
   const registerHref = event.registrationMode === 'native' && event.registrationOpen && !full
@@ -256,7 +256,9 @@ function EventDetail({ event, players, playersReady, refresh, error }: { event: 
   const listedCount = Math.max(event.listedCount || 0, players.length)
   const locationParts = [event.venue, event.details?.city].filter(Boolean)
   const reporting = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }).format(new Date(event.starts))
-  const primaryAction = registerHref
+  const primaryAction = !eventReady
+    ? <span role={error ? 'alert' : 'status'} className="inline-flex min-h-11 items-center justify-center rounded bg-paper/10 px-4 text-sm font-semibold text-mist">{error ? 'Event status unavailable' : 'Checking registration status?'}</span>
+    : registerHref
     ? <a href={registerHref} target={event.registrationMode === 'external' ? '_blank' : undefined} rel={event.registrationMode === 'external' ? 'noreferrer' : undefined} className={button}>{registerLabel}{event.registrationMode !== 'enquiry' ? ` for ${money(event.fee)}` : ''}</a>
     : <span aria-disabled="true" className="inline-flex min-h-11 items-center justify-center rounded bg-paper/10 px-4 text-sm font-semibold text-mist">{full ? 'Entries full' : event.phase === 'cancelled' ? 'Event cancelled' : event.phase === 'past' ? 'Event completed' : 'Registration closed'}</span>
 
@@ -308,14 +310,14 @@ function EventDetail({ event, players, playersReady, refresh, error }: { event: 
         {event.details?.prizes && <TextSection title="Prizes">{event.details.prizes}</TextSection>}
         {event.details?.rules && <TextSection id="tournament-rules" title="Rules and event information">{event.details.rules}</TextSection>}
         {event.registrationMode === 'enquiry' && event.contact && <section id="organiser-contact" className="mt-7 scroll-mt-6 rounded border border-rule bg-white p-5"><h2 className="font-display text-xl font-bold">Ask the organiser</h2><p className="mt-2 text-muted">Contact the organiser for information about this tournament.</p><p className="mt-3 font-semibold">{event.contact}</p></section>}
+        {eventReady && event.registrationMode === 'native' && event.registrationOpen && !full && <div className="mt-8"><Registration event={event} refresh={refresh} /></div>}
         <div className="mt-10 border-t border-rule pt-5">
           <div className="flex gap-2">
-            <button aria-pressed={tab === 'players'} className={`min-h-11 px-4 font-bold ${tab === 'players' ? 'border-b-2 border-evergreen' : ''}`} onClick={() => setTab('players')}>Players listed ({listedCount})</button>
+            <button aria-pressed={tab === 'players'} className={`min-h-11 px-4 font-bold ${tab === 'players' ? 'border-b-2 border-evergreen' : ''}`} onClick={() => setTab('players')}>{eventReady ? `Players listed (${listedCount})` : 'Players'}</button>
             <button aria-pressed={tab === 'results'} className={`min-h-11 px-4 font-bold ${tab === 'results' ? 'border-b-2 border-evergreen' : ''}`} onClick={() => setTab('results')}>Results</button>
           </div>
           {tab === 'players' ? <TournamentPlayers players={players} loading={!playersReady} error={error} /> : <Results event={event} />}
         </div>
-        {event.registrationMode === 'native' && event.registrationOpen && !full && <div className="mt-8" id="registration"><Registration event={event} refresh={refresh} /></div>}
       </section>
     </div>
   </div>
@@ -334,7 +336,38 @@ function Players({ players, loading }: { players: Player[]; loading: boolean }) 
     </table></div>{!filtered.length && <p role={loading ? 'status' : undefined} className="py-6 text-center text-muted">{search ? 'No matching player.' : loading ? 'Loading the player list…' : 'The organiser has not published a player list yet.'}</p>}</div>
   </div>
 }
-function Results({event}:{event:Tournament}){const [group,setGroup]=useState('');const [round,setRound]=useState(0);const [data,setData]=useState<any>(null);useEffect(()=>{let active=true;const query=new URLSearchParams();if(group)query.set('group',group);if(round)query.set('round',String(round));void api(`/api/events/${event.slug}/results?${query}`).then(value=>{if(active){setData(value);if(!group&&value.selectedGroup)setGroup(value.selectedGroup);if(!round&&value.selectedRound)setRound(value.selectedRound)}}).catch(()=>{});return()=>{active=false}},[event.slug,group,round]);return <div className="mt-4">{event.results?.sources?.length?<div className="space-y-3">{event.results.sources.map((source,i)=><a key={i} href={source.url} target="_blank" rel="noreferrer" className="block rounded border border-rule p-4 font-semibold hover:bg-surface">{source.groupName} official results ↗<span className="mt-1 block text-xs font-normal text-muted">{source.last_success_at?`Last refreshed ${dt(source.last_success_at)}`:'Source link'}{source.provider==='chess.com'?' · Chess.com online ratings are separate from FIDE ratings':''}</span></a>)}</div>:null}{data?.groups?.length>0&&<div className="mt-5"><div className="flex flex-wrap gap-3"><label className="text-sm font-bold">Group<select className={input} value={data.selectedGroup} onChange={e=>{setGroup(e.target.value);setRound(0)}}>{data.groups.map((item:string)=><option key={item}>{item}</option>)}</select></label>{data.rounds?.length>0&&<label className="text-sm font-bold">Round<select className={input} value={data.selectedRound} onChange={e=>setRound(Number(e.target.value))}>{data.rounds.map((item:number)=><option key={item} value={item}>{item}</option>)}</select></label>}</div>{data.standings?.length>0&&<><h3 className="mt-5 font-display text-xl font-bold">Standings</h3><TableResults rows={data.standings}/></>}{data.pairings?.length>0&&<><h3 className="mt-5 font-display text-xl font-bold">Pairings · round {data.selectedRound}</h3><div className="mt-2 space-y-1">{data.pairings.map((pair: any,i:number)=><p key={i} className="border-b border-rule py-2 text-sm">Board {pair.board||i+1} · {pair.white} — {pair.black} · <strong>{pair.result||'Pending'}</strong></p>)}</div></>}</div>}{!data?.standings?.length&&!event.results?.sources?.length&&<p className="py-5 text-muted">Official standings will appear here when the organiser publishes results.</p>}</div>}
+function Results({ event }: { event: Tournament }) {
+  const [group, setGroup] = useState('')
+  const [round, setRound] = useState(0)
+  const [data, setData] = useState<any>(null)
+  useEffect(() => {
+    let active = true
+    const query = new URLSearchParams()
+    if (group) query.set('group', group)
+    if (round) query.set('round', String(round))
+    void api(`/api/events/${event.slug}/results?${query}`).then(value => {
+      if (!active) return
+      setData(value)
+      if (!group && value.selectedGroup) setGroup(value.selectedGroup)
+      if (!round && value.selectedRound) setRound(value.selectedRound)
+    }).catch(() => { if (active) setData({ error: true }) })
+    return () => { active = false }
+  }, [event.slug, group, round])
+  const sources = [...(event.results?.sources || []),
+    ...(event.resultsAUrl ? [{ groupName: 'Category A', url: event.resultsAUrl, provider: 'chess-results' }] : []),
+    ...(event.resultsBUrl ? [{ groupName: 'Category B', url: event.resultsBUrl, provider: 'chess-results' }] : []),
+  ].filter((source, index, all) => all.findIndex(item => item.url === source.url) === index)
+  const realStandings = (data?.standings || []).some((row: any) => row.points != null || row.tieBreaks?.length)
+  return <div className="mt-4">
+    {sources.length > 0 && <div className="grid gap-3 sm:grid-cols-2">{sources.map((source, index) => <a key={`${source.groupName}-${index}`} href={source.url} target="_blank" rel="noreferrer" className="block rounded border border-rule bg-white p-4 font-semibold hover:bg-surface">{source.groupName} official Chess-Results page<span className="mt-1 block text-sm font-normal text-muted">Starting list and official event page ?</span></a>)}</div>}
+    {data?.groups?.length > 0 && <div className="mt-5">
+      <div className="flex flex-wrap gap-3">{data.groups.length > 1 && <label className="text-sm font-bold">Section<select className={input} value={data.selectedGroup} onChange={e => { setGroup(e.target.value); setRound(0) }}>{data.groups.map((item: string) => <option key={item}>{item}</option>)}</select></label>}{data.rounds?.length > 0 && <label className="text-sm font-bold">Round<select className={input} value={data.selectedRound} onChange={e => setRound(Number(e.target.value))}>{data.rounds.map((item: number) => <option key={item} value={item}>{item}</option>)}</select></label>}</div>
+      {realStandings && <><h3 className="mt-5 font-display text-xl font-bold">Standings</h3><TableResults rows={data.standings.filter((row: any) => row.points != null || row.tieBreaks?.length)} /></>}
+      {data.pairings?.length > 0 && <><h3 className="mt-5 font-display text-xl font-bold">Pairings ? round {data.selectedRound}</h3><div className="mt-2 space-y-1">{data.pairings.map((pair: any, index: number) => <p key={index} className="border-b border-rule py-2 text-sm">Board {pair.board || index + 1} ? {pair.white} ? {pair.black} ? <strong>{pair.result || 'Pending'}</strong></p>)}</div></>}
+    </div>}
+    {!realStandings && !data?.pairings?.length && <p className="mt-4 rounded border border-rule bg-white p-4 text-muted">{data?.error ? 'Results could not be loaded right now. Please try again.' : 'Starting lists are not final results. Results will appear after play begins.'}</p>}
+  </div>
+}
 function TableResults({rows}:{rows:any[]}){return <div className="mt-2 overflow-x-auto"><table className="w-full border-collapse text-left text-sm"><thead><tr className="border-b border-rule text-muted"><th className="py-2 pr-3">Rank</th><th className="py-2 pr-3">Player</th><th className="py-2">Points</th></tr></thead><tbody>{rows.map((row,i)=><tr key={`${row.name}-${i}`} className="border-b border-rule"><td className="py-2 pr-3">{row.rank||'—'}</td><td className="py-2 pr-3">{row.name}{row.fideId?` · FIDE ${row.fideId}`:''}</td><td>{row.points??'—'}</td></tr>)}</tbody></table></div>}
 export function TournamentRoute({ slug, events }: { slug: string; events: Tournament[] }) {
   const {event: live,players,playersReady,error,refresh }=useRefresh(slug); const event=live||events.find(item=>item.slug===slug)
@@ -351,7 +384,7 @@ export function TournamentRoute({ slug, events }: { slug: string; events: Tourna
     })
     return () => cancelAnimationFrame(frame)
   }, [slug, event?.registrationMode, event?.registrationOpen])
-  return event?<EventDetail event={event} players={players} playersReady={playersReady} refresh={refresh} error={error}/>:<div className={`${wrap} py-16`}><h1 className="font-display text-3xl font-bold">Tournament unavailable</h1><p className="mt-2 text-muted">{error||'This event is not published.'}</p><a className="mt-4 inline-block font-bold underline" href="/tournaments">See all tournaments</a></div>
+  return event?<EventDetail event={event} players={players} playersReady={playersReady} refresh={refresh} error={error} eventReady={Boolean(live)}/>:<div className={`${wrap} py-16`}><h1 className="font-display text-3xl font-bold">Tournament unavailable</h1><p className="mt-2 text-muted">{error||'This event is not published.'}</p><a className="mt-4 inline-block font-bold underline" href="/tournaments">See all tournaments</a></div>
 }
 export function RegistrationStatus({ token }: { token: string }) {
   const [data, setData] = useState<any>(null)

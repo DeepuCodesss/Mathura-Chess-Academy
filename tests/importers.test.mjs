@@ -51,6 +51,12 @@ test('Chess-Results repeated headers and duplicate identifiers are skipped, with
   assert.equal(result.roster[0].sex, 'female')
 })
 
+test('a starting list with rank but no played-score data is not treated as final standings', () => {
+  const html = '<html><body><table><tr><th>Starting rank</th><th>Name</th><th>FideID</th><th>Rtg</th><th>Typ</th></tr><tr><td>1</td><td>Starting List Player</td><td>12345678</td><td>1400</td><td>U8</td></tr></table></body></html>'
+  const result = extractChessResults(html, 'https://s1.chess-results.com/tnr1234567.aspx?lan=1', 'Category A')
+  assert.equal(result.standingsAvailable, false)
+})
+
 test('CSV and XLSX imports use the same editable column-mapping parser', () => {
   const csv = readFileSync('tests/fixtures/starting-list.csv')
   const csvResult = previewTabularImport(csv, 'starting-list.csv')

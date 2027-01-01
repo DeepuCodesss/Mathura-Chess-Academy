@@ -4,6 +4,8 @@
     "name": "1st Mathura Chess Academy Tournament",
     "occasion": "Opening ceremony and age-category practice tournament",
     "starts": "2027-01-03T09:30:00+05:30",
+    "venue": "Radha Rani Guest House, C-91, Mahavidhya Colony, Mathura, near Workout Zone 2.0 Gym",
+    "directionsUrl": "https://www.google.com/maps/search/?api=1&query=Radha%20Rani%20Guest%20House%2C%20C-91%2C%20Mahavidhya%20Colony%2C%20Mathura%2C%20near%20Workout%20Zone%202.0%20Gym",
     "categories": [
       { "name": "Category A", "ages": ["U8", "U11", "U14"], "ageRules": [{ "label": "U8", "minAge": 0, "maxAge": 7 }, { "label": "U11", "minAge": 8, "maxAge": 10 }, { "label": "U14", "minAge": 11, "maxAge": 13 }] },
       { "name": "Category B", "ages": ["U17", "U19"], "ageRules": [{ "label": "U17", "minAge": 14, "maxAge": 16 }, { "label": "U19", "minAge": 17, "maxAge": 18 }] }
@@ -13,6 +15,8 @@
     "registrationMode": "native",
     "eligibilityCutoff": "2027-01-03T09:30:00+05:30",
     "contact": "+91 96341 91983",
-    "resultsAUrl": "https://s2.chess-results.com/tnr1572533.aspx?lan=1&SNode=S0"
+    "details": { "timeControl": "15+5" },
+    "resultsAUrl": "https://s2.chess-results.com/tnr1572533.aspx?lan=1&SNode=S0",
+    "resultsBUrl": "https://s2.chess-results.com/tnr1572523.aspx?lan=10&SNode=S0"
   }
 ]

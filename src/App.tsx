@@ -165,6 +165,13 @@ function TrainingList() {
   </ol>
 }
 
+function TournamentBenefit({ dark = false, compact = false }: { dark?: boolean; compact?: boolean }) {
+  return <aside className={`flex min-w-0 gap-3 rounded-md border p-3 ${dark ? 'border-gold/35 bg-white/5 text-paper' : 'border-gold/50 bg-gold/10 text-ink'} ${compact ? 'items-center' : 'items-start'}`}>
+    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-gold text-night"><Icon name="trophy" size={18} /></span>
+    <div className="min-w-0"><h3 className="font-bold">{schedule.tournamentBenefitTitle}</h3>{!compact && <p className={`mt-1 text-sm leading-relaxed ${dark ? 'text-mist' : 'text-muted'}`}>{schedule.enrolledTournamentBenefit}</p>}</div>
+  </aside>
+}
+
 type Register = (event: Tournament, trigger: HTMLButtonElement) => void
 type EventProps = { now: number; onRegister: Register }
 
@@ -191,6 +198,7 @@ function Home({ onNavigate, now, onRegister, events }: EventProps & { events: To
             <div className="border-x border-paper/35 px-4 text-mist"><dt className="sr-only">Batch window</dt><dd>{schedule.window}</dd></div>
             <div><dt className="sr-only">Tuition</dt><dd className="font-bold">{schedule.fee} / month</dd></div>
           </dl>
+          <div className="mt-4 hidden max-w-lg lg:block"><TournamentBenefit dark compact /></div>
         </div>
       </div>
     </section>
@@ -200,6 +208,7 @@ function Home({ onNavigate, now, onRegister, events }: EventProps & { events: To
         <div className="text-right"><dt className="sr-only">Tuition</dt><dd className="font-bold">{schedule.fee} per month</dd></div>
         <div className="col-span-2 text-muted"><dt className="sr-only">Batch window</dt><dd>{schedule.window}</dd></div>
       </dl>
+      <div className="pt-3"><TournamentBenefit compact /></div>
     </div>
     {featured && eventStatus(featured, now).action !== 'none' && <div className={`${wrap} pt-4`}><a className="inline-flex min-h-11 items-center gap-2 text-sm font-bold text-terracotta underline underline-offset-4" href={eventPath(featured)}>Tournament entries · {featured.name} · {feeAmount(featured)} per player <Icon name="arrow" size={16} /></a></div>}
     <section aria-labelledby="home-about" className={`${wrap} pt-5 pb-10 lg:py-14`}>
@@ -236,7 +245,7 @@ function Home({ onNavigate, now, onRegister, events }: EventProps & { events: To
           <h2 id="home-classes" className={sectionTitle}>Classes and fees</h2>
           <p className="mt-3 text-lg font-bold">{schedule.days} <span className="hidden text-mist sm:inline">·</span><br className="sm:hidden" /> {schedule.window}</p>
           <p className="mt-2 text-mist">{schedule.monthlyIncludes} {schedule.weekendDetails}</p>
-          <p className="mt-2 text-sm font-semibold text-gold">{schedule.enrolledTournamentBenefit}</p>
+          <div className="mt-3 max-w-xl"><TournamentBenefit dark /></div>
           <a href="/classes" className={`${link} mt-2 text-gold`}>See class details <Icon name="arrow" size={17} /></a>
         </div>
         <p className="border-t border-paper/30 pt-5 md:border-t-0 md:border-l md:pt-0 md:pl-10 lg:pl-14"><strong className={`${feeType} text-gold`}>{schedule.fee}</strong><span className="ml-3 whitespace-nowrap text-mist">per month</span></p>
@@ -276,7 +285,7 @@ function About() {
         <div className="min-w-0">
           <p className={`${sectionLabel} mb-4 flex items-center gap-3 text-gold`}><span aria-hidden="true" className="h-px w-7 bg-gold" />About the academy</p>
           <h1 id="about-title" tabIndex={-1} className={title}>{academy}</h1>
-          <p className="mt-4 max-w-[42ch] text-lede text-mist">Chess classes at our academy in {area}, Mathura, for ages 4–19. Players learn at the board, play with others and build the habits that make for better decisions.</p>
+          <p className="mt-4 max-w-[42ch] text-lede text-mist">Chess classes at our academy in {area}, Mathura, for ages <span className="whitespace-nowrap">4–19</span>. Players learn at the board, play with others and build the habits that make for better decisions.</p>
           <a href="/admissions" className={`${gold} mt-6`}>Admissions <Icon name="arrow" size={18} /></a>
           <Affiliation className="mt-5 border-t border-paper/30 pt-4" />
         </div>
@@ -316,13 +325,16 @@ function Classes({ level, onLevel, onNavigate }: { level: Level; onLevel: (level
   const choice = levels.find(item => item.name === level)
   return <div className={`${wrap} py-9 md:py-[62px]`}>
     <h1 tabIndex={-1} className={title}>Classes &amp; fees</h1>
-    <p className="mt-4 text-lede text-muted">Chess classes at our academy in {area}, Mathura, for ages 4–19.</p>
+    <p className="mt-4 text-lede text-muted">Chess classes at our academy in {area}, Mathura, for ages <span className="whitespace-nowrap">4–19</span>.</p>
     <div className="mt-7 grid border-t border-rule md:mt-12 md:grid-cols-[.91fr_1.09fr] md:pt-9">
       <section className="pt-4 md:pr-10 md:pt-0 lg:pr-16">
         <h2 className={`${subhead} hidden md:block`}>When we meet</h2>
         <h3 className={`${itemTitle} md:mt-7`}>{schedule.days}</h3>
         <p className={`${quiet} mt-2`}>{schedule.window}.</p>
-        <div className="mt-5 flex flex-wrap items-baseline gap-3 border-t border-rule pt-4 md:mt-9 md:pt-6"><strong className={feeType}>{schedule.fee}</strong><span className="text-muted">per month</span></div><p className={`${quiet} mt-3`}>{schedule.monthlyIncludes}</p><div className="mt-5 border-t border-rule pt-4"><h3 className="font-bold">Weekend practice and tournaments</h3><p className={`${quiet} mt-2`}>{schedule.weekendDetails}</p><p className="mt-3 font-semibold">{schedule.enrolledTournamentBenefit}</p><p className={`${quiet} mt-2 text-sm`}>Some listed tournaments have their own entry fee. Check the event details before registering.</p></div>
+        <div className="mt-5 flex flex-wrap items-baseline gap-3 border-t border-rule pt-4 md:mt-9 md:pt-6"><strong className={feeType}>{schedule.fee}</strong><span className="text-muted">per month</span></div>
+        <div className="mt-4"><TournamentBenefit /></div>
+        <p className={`${quiet} mt-3`}>{schedule.monthlyIncludes}</p>
+        <div className="mt-5 border-t border-rule pt-4"><h3 className="font-bold">Weekend practice and tournaments</h3><p className={`${quiet} mt-2`}>{schedule.weekendDetails}</p><p className={`${quiet} mt-2 text-sm`}>Some listed tournaments have their own entry fee. Check the event details before registering.</p></div>
         <a href="/faq#fees" className={`${link} mt-2 md:mt-4`}>Questions about fees <Icon name="arrow" size={18} /></a>
       </section>
       <section className="mt-4 border-t border-rule pt-4 md:mt-0 md:border-t-0 md:border-l md:pt-0 md:pl-10 lg:pl-16">
@@ -350,26 +362,32 @@ function Classes({ level, onLevel, onNavigate }: { level: Level; onLevel: (level
 
 function Coaches() { return <CoachOverview /> }
 
-function ContactProfile({ larger = false }: { larger?: boolean }) {
+function ContactProfile({ larger = false, inverse = false }: { larger?: boolean; inverse?: boolean }) {
   return <div className={`flex items-start gap-4 md:gap-6 ${larger ? 'md:items-center' : 'items-center'}`}>
-    <a href="/coaches/arjun-arora" aria-label="View Arjun Arora’s achievements" className="coach-portrait-frame block aspect-[.8] w-[97px] shrink-0 overflow-hidden rounded-sm transition-shadow duration-200 hover:shadow-md md:w-[110px]">
+    <a href="/coaches/arjun-arora" aria-label={`View ${arjun.name}?s achievements`} className="coach-portrait-frame block aspect-[.8] w-[97px] shrink-0 overflow-hidden rounded-sm transition-shadow duration-200 hover:shadow-md md:w-[110px]">
       <img src={arjun.photo} alt="" width={arjun.width} height={arjun.height} loading="eager" decoding="async" className="h-full w-full object-cover object-top" />
     </a>
-    <div className="min-w-0"><a href="/coaches/arjun-arora" className="block min-h-11 w-fit no-underline hover:text-terracotta"><h2 className={subhead}>{arjun.name}</h2><p className="mt-1 text-note">{arjun.role}</p><span className="text-sm font-bold text-terracotta">View achievements →</span></a></div>
+    <div className="min-w-0"><a href="/coaches/arjun-arora" className={`block min-h-11 w-fit no-underline ${inverse ? 'hover:text-gold' : 'hover:text-terracotta'}`}><h2 className={subhead}>{arjun.name}</h2><p className={`mt-1 text-note ${inverse ? 'text-mist' : ''}`}>{arjun.role}</p><span className={`text-sm font-bold ${inverse ? 'text-gold' : 'text-terracotta'}`}>View achievements ?</span></a></div>
   </div>
 }
 
 function Enquiry({ value, update, label = 'Message to the academy', suggested, useSuggested }: { value: string; update: (value: string) => void; label?: string; suggested?: string; useSuggested?: () => void }) {
   const [blank, setBlank] = useState(false)
   const field = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    const textarea = field.current
+    if (!textarea) return
+    textarea.style.height = 'auto'
+    textarea.style.height = `${textarea.scrollHeight}px`
+  }, [value])
   return <div>
     <label htmlFor="enquiry-message" className={`${subhead} block`}>{label}</label>
     <p id="enquiry-help" className={`${quiet} mt-2 text-note`}>Edit the message below. Leave out personal details.</p>
     {suggested && <button type="button" className={`${link} mt-2 underline`} onClick={useSuggested}>Use updated draft <Icon name="arrow" size={15} /></button>}
-    <textarea ref={field} id="enquiry-message" rows={5} aria-describedby={`enquiry-help${blank ? ' enquiry-error' : ''}`} aria-invalid={blank || undefined} value={value} onChange={e => { update(e.target.value); setBlank(false) }} className="mt-4 block w-full rounded-md border border-evergreen/45 bg-paper p-4 text-base leading-relaxed md:mt-7 md:min-h-[170px] md:p-5" />
+    <textarea ref={field} id="enquiry-message" rows={3} aria-describedby={`enquiry-help${blank ? ' enquiry-error' : ''}`} aria-invalid={blank || undefined} value={value} onChange={e => { update(e.target.value); setBlank(false) }} className="mt-4 block w-full resize-none overflow-hidden rounded-md border border-evergreen/45 bg-paper p-4 text-base leading-relaxed md:mt-7 md:p-5" />
     {blank && <p id="enquiry-error" role="alert" className="mt-2 text-sm font-bold text-terracotta">Write a message before continuing to WhatsApp.</p>}
     <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-1 md:mt-7">
-      {value.trim() ? <a href={whatsapp(value)} target="_blank" rel="noopener noreferrer" className={`${primary} max-sm:w-full md:min-w-[252px]`}>Continue to WhatsApp <Icon name="external" size={18} /></a> : <button type="button" className={`${primary} max-sm:w-full`} onClick={() => { setBlank(true); field.current?.focus() }}>Continue to WhatsApp <Icon name="external" size={18} /></button>}
+      {value.trim() ? <a href={whatsapp(value)} target="_blank" rel="noopener noreferrer" className={`${primary} max-sm:w-full md:min-w-[252px]`}>Enquire on WhatsApp <Icon name="external" size={18} /></a> : <button type="button" className={`${primary} max-sm:w-full`} onClick={() => { setBlank(true); field.current?.focus() }}>Enquire on WhatsApp <Icon name="external" size={18} /></button>}
       <CopyControl key={value} value={value} label="Copy message" kind="Message" />
     </div>
     <p className={`${quiet} mt-3 text-note`}>You choose whether to send the message in WhatsApp.</p>
@@ -380,15 +398,16 @@ function Admissions({ route, manual, setManual }: { route: Entry; manual: { text
   const proposed = route.intent === 'visit' ? visitDraft : levels.find(item => item.name === route.level)?.draft ?? defaultDraft
   return <div className={`${wrap} py-9 md:py-[60px]`}>
     <h1 tabIndex={-1} className={title}>Admissions</h1>
-    <div className="mt-6 grid md:mt-11 md:grid-cols-[.78fr_1.22fr] md:gap-12 md:border-t md:border-rule md:pt-11 lg:gap-20">
-      <section className="pb-6">
-        <ContactProfile larger />
-        <p className={`${quiet} mt-5 max-w-[390px] md:mt-8`}>Contact the academy about admission or arranging a visit. You can edit the message before opening WhatsApp.</p>
-        <a href="/classes" className={`${link} mt-3 md:mt-7`}>See class times and fees <Icon name="arrow" size={17} /></a>
+    <div className="mt-6 md:mt-11 md:border-t md:border-rule md:pt-8">
+      <section aria-label="Class and admission information" className="grid gap-5 sm:grid-cols-2 lg:grid-cols-[1.1fr_.9fr]">
+        <div className="rounded-md border border-rule bg-white p-4 sm:p-5"><p className="text-note font-bold uppercase tracking-wide text-terracotta">Classes &amp; fees</p><p className="mt-2 font-display text-3xl font-bold">{schedule.fee} <span className="text-base font-semibold text-muted">per month</span></p><p className="mt-2 font-semibold">Regular coaching {schedule.days}</p><p className="mt-1 text-sm text-muted">{schedule.window}</p><p className="mt-2 text-sm text-muted">Weekend practice sessions {schedule.practiceDays}.</p><a href="/classes" className={`${link} mt-2`}>Full class details <Icon name="arrow" size={17} /></a></div>
+        <div className="rounded-md border border-rule bg-white p-4 sm:p-5"><p className="text-note font-bold uppercase tracking-wide text-terracotta">Admissions</p><p className="mt-2 font-semibold">For ages 4 to 19</p><address className="mt-2 text-sm not-italic text-muted">{address.join(', ')}</address><a href="/visit" className={`${link} mt-2`}>Location and visit details <Icon name="arrow" size={17} /></a></div>
+        <div className="sm:col-span-2"><TournamentBenefit /></div>
       </section>
-      <section className="border-t border-rule pt-6 md:border-0 md:pt-0">
+      <section className="mt-6 rounded-md border border-rule bg-white p-5 md:mt-8 md:p-7">
         <Enquiry value={manual?.text ?? proposed} update={text => setManual({ text, source: manual?.source ?? proposed })} suggested={manual && manual.source !== proposed ? proposed : undefined} useSuggested={() => setManual(null)} />
       </section>
+      <section className="mt-6 border-t border-rule pt-5"><ContactProfile larger /><p className={`${quiet} mt-3 max-w-xl`}>Contact the academy about admissions or arranging a visit. You can edit the message before opening WhatsApp.</p></section>
     </div>
   </div>
 }
@@ -591,7 +610,7 @@ function Visit({ onNavigate }: { onNavigate: (href: string, ctx: Context) => voi
         <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2 md:mt-9"><a href={maps} target="_blank" rel="noreferrer" className={gold}>Open in Google Maps <Icon name="external" size={17} /></a><CopyControl value={address.join('\n')} label="Copy address" kind="Address" /></div>
       </section>
       <section className="min-w-0 border-t border-paper/20 pt-6 md:border-t-0 md:border-l md:pt-0 md:pl-10 lg:pl-[70px]">
-        <ContactProfile />
+        <ContactProfile inverse />
         <p className="mt-5 max-w-[425px] leading-relaxed text-mist md:mt-8 md:text-lg">Regular coaching is Monday to Thursday, with two batches between 4 and 6 pm. Contact the academy to arrange a visit.</p>
         <a href={emailHref} className="mt-3 inline-flex min-h-11 items-center break-all font-semibold underline underline-offset-4 md:mt-6">{email}</a>
         <div><a href="/admissions" className={`${link} text-gold`} onClick={e => { if (plainClick(e)) { e.preventDefault(); onNavigate('/admissions', { intent: 'visit' }) } }}>Arrange a visit <Icon name="arrow" size={17} /></a></div>
@@ -602,7 +621,7 @@ function Visit({ onNavigate }: { onNavigate: (href: string, ctx: Context) => voi
 
 const faqs: { id: string; question: string; answer: ReactNode }[] = [
   { id: 'start', question: 'Can my child start from scratch?', answer: 'Yes. Beginners can start with how each piece moves, learn the rules at the board and build up from there.' },
-  { id: 'batch', question: 'When are classes and how long are they?', answer: <>{schedule.days} are regular coaching days, with {schedule.window.toLowerCase()}. Exact individual batch slots are not published.</> },
+  { id: 'batch', question: 'When are regular classes held?', answer: <>{schedule.days} are regular coaching days, with {schedule.window.toLowerCase()}. Exact individual batch slots are not published.</> },
   { id: 'fees', question: 'What does the monthly fee include?', answer: <>{schedule.fee} per month covers regular coaching and weekend practice sessions. {schedule.enrolledTournamentBenefit} Separately listed tournaments can have their own entry fee; check the event details.</> },
   { id: 'weekends', question: 'What happens on weekends?', answer: <>{schedule.weekendDetails} {schedule.enrolledTournamentBenefit}</> },
   { id: 'age', question: 'What ages can join?', answer: 'Classes are for ages 4–19.' },

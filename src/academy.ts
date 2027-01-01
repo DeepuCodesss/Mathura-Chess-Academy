@@ -12,7 +12,8 @@ export const schedule = {
   monthlyIncludes: 'Regular coaching and weekend practice sessions.',
   practiceDays: 'Friday to Sunday',
   weekendDetails: 'Friday to Sunday is for practice sessions and occasional academy tournaments. There are no regular coaching classes on weekends.',
-  enrolledTournamentBenefit: 'Enrolled academy students can play in the academy’s weekend tournaments for free.',
+  tournamentBenefitTitle: 'Free entry to weekend academy tournaments',
+  enrolledTournamentBenefit: 'Enrolled students pay no entry fee for the academy’s internal weekend tournaments. Special events may have a separate fee.',
 }
 export const levels = [
   { name: 'New to chess', note: 'Can a rook turn a corner on one move? Try tracing all the squares it can reach in a straight line.', draft: 'Hello Mathura Chess Academy, I’d like to enquire about admission. My child is new to chess.' },
@@ -27,7 +28,7 @@ export const routes = [
 
 type ApprovedAffiliation = { wording: string; emblem?: { src: string; alt: string; permissionConfirmed: boolean } }
 // Store only the owner-approved public statement here. Unconfirmed affiliations are not rendered.
-export const affiliation: ApprovedAffiliation | null = null
+export const affiliation: ApprovedAffiliation | null = { wording: 'Affiliated with Mathura Chess Association' }
 
 export const training = [
   { name: 'Beginner fundamentals', description: 'Learn how the pieces move, recognise check and checkmate, and finish your first games over the board.' },

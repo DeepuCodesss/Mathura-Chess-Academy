@@ -168,7 +168,7 @@ export function extractChessResults(html, sourceUrl, groupName) {
     const headerText = headers.map(normalizeHeading).join(' ')
     const hasRosterColumn = /fide id|rating|rtg|points|rank|club|fed/.test(headerText)
     if (!hasRosterColumn) continue
-    standingsAvailable ||= rankColumn >= 0 || pointColumn >= 0
+    standingsAvailable ||= pointColumn >= 0 || tieBreakColumns.length > 0
     for (const row of rows.slice(headerIndex + 1)) {
       const name = row[nameColumn]?.trim()
       const normalizedName = normalizeHeading(name)

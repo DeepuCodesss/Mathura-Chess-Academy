@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import QRCode from 'qrcode'
 import { PNG } from 'pngjs'
-import { tournamentApi } from '../server/tournament-api.mjs'
+import { ageAtDateOfBirth, tournamentApi } from '../server/tournament-api.mjs'
 import { inspectUpiQr } from '../server/uploads.mjs'
 
 let server
@@ -42,6 +42,15 @@ async function call(url, { method = 'GET', body, cookie } = {}) {
   return { status: response.status, body: await response.json(), cookie: response.headers.get('set-cookie') }
 }
 
+test('age-at-cutoff uses the event timezone and exact birthday boundary', () => {
+  const cutoff = '2027-01-03T09:30:00+05:30'
+  assert.equal(ageAtDateOfBirth('2009-01-03', cutoff), 18)
+  assert.equal(ageAtDateOfBirth('2009-01-04', cutoff), 17)
+  assert.equal(ageAtDateOfBirth('2008-01-04', cutoff), 18)
+  assert.equal(ageAtDateOfBirth('2027-01-04', cutoff), null)
+  assert.equal(ageAtDateOfBirth('not-a-date', cutoff), null)
+})
+
 test('public reads, organiser access, stable links, and event lifecycle', async () => {
   const health = await call('/api/health')
   assert.equal(health.status, 200)
@@ -51,6 +60,9 @@ test('public reads, organiser access, stable links, and event lifecycle', async 
   assert.equal(publicStart.status, 200)
   assert.equal(publicStart.body.events[0].slug, 'january-practice')
   assert.equal(publicStart.body.events[0].fee, 100)
+  assert.equal(publicStart.body.events[0].details.timeControl, '15+5')
+  assert.equal(publicStart.body.events[0].venue, 'Radha Rani Guest House, C-91, Mahavidhya Colony, Mathura, near Workout Zone 2.0 Gym')
+  assert.equal(publicStart.body.events[0].resultsBUrl, 'https://s2.chess-results.com/tnr1572523.aspx?lan=10&SNode=S0')
   assert.equal(publicStart.body.events[0].registrationMode, 'native')
   assert.equal(publicStart.body.events[0].registrationOpen, true)
   assert.deepEqual(publicStart.body.events[0].categories[0].ageRules, [
@@ -216,6 +228,27 @@ test('organiser-provided spreadsheet preview imports repeatably without duplicat
   assert.equal(approvedPublic.body.players[0].category, 'Category A')
   assert.equal(approvedPublic.body.players[0].fideId, '99000123')
   assert.equal((await call('/api/events/import-e2e')).body.event.listedCount, 1)
+})
+
+
+test('published roster maps imported age groups to configured sections without exposing the wrong section', async () => {
+  const event = (await call('/api/organiser/events', { method: 'POST', cookie: organiserCookie, body: {
+    slug: 'age-section-map-test', name: 'Age Section Mapping Test', starts: '2027-03-17T09:00:00+05:30',
+    categories: [{ name: 'Category A', ages: ['U8'] }, { name: 'Category B', ages: ['U19'] }], fee: 100, status: 'draft',
+  } })).body.event
+  const csv = 'Name,FIDE ID,Rating,Club,Rank,Category\nSection Mapping Player,99000999,1400,Private Club,4,U19\n'
+  const dataBase64 = Buffer.from(csv).toString('base64')
+  const preview = await call('/api/organiser/import/file-preview', { method: 'POST', cookie: organiserCookie, body: { fileName: 'age-section.csv', dataBase64, groupName: 'U19', authorisedForImport: true } })
+  assert.equal(preview.status, 200)
+  const commit = await call('/api/organiser/import/commit', { method: 'POST', cookie: organiserCookie, body: { ...preview.body, eventId: event.id, authorisedForImport: true } })
+  assert.equal(commit.status, 200)
+  await call(`/api/organiser/events/${event.id}/publish`, { method: 'POST', cookie: organiserCookie })
+  const imported = (await call(`/api/organiser/imported-players?eventId=${event.id}`, { cookie: organiserCookie })).body.importedPlayers[0]
+  await call(`/api/organiser/imported-players/${imported.id}/confirm`, { method: 'POST', cookie: organiserCookie, body: { showFideId: true, showClub: false } })
+  const publicPlayer = (await call(`/api/events/${event.slug}/players`)).body.players[0]
+  assert.equal(publicPlayer.group, 'Category B')
+  assert.equal(publicPlayer.category, 'U19')
+  assert.equal(publicPlayer.club, '')
 })
 
 test('offline registration is stored as a verified organiser-entered receipt', async () => {
