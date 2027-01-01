@@ -1,15 +1,24 @@
 ﻿export const academy = 'Mathura Chess Academy'
-export const phone = '+91 96341 91983'
-export const tel = 'tel:+919634191983'
+export const email = 'mathurachessassociation@gmail.com'
+export const emailHref = `mailto:${email}`
 export const maps = 'https://maps.app.goo.gl/m34EtWUkxH1mXCHe8?g_st=aw'
 export const area = 'Mahavidhya Colony'
 export const address = ['Radha Rani Guest House', `C-91, ${area}`, 'Mathura, Uttar Pradesh 281003'] as const
-export const schedule = { days: 'Monday to Thursday', daysShort: 'Mon–Thu', window: 'Two batches between 4 and 6 pm', fee: '₹2,500' }
+export const schedule = {
+  days: 'Monday to Thursday',
+  daysShort: 'Mon–Thu',
+  window: 'Two batches between 4 and 6 pm',
+  fee: '₹2,500',
+  monthlyIncludes: 'Regular coaching and weekend practice sessions.',
+  practiceDays: 'Friday to Sunday',
+  weekendDetails: 'Friday to Sunday is for practice sessions and occasional academy tournaments. There are no regular coaching classes on weekends.',
+  enrolledTournamentBenefit: 'Enrolled academy students can play in the academy’s weekend tournaments for free.',
+}
 export const levels = [
-  { name: 'New to chess', note: 'Can a rook turn a corner on one move? Try tracing all the squares it can reach in a straight line.', draft: 'Hi Arjun, my child is new to chess. Which batch would you suggest, and when could we visit?' },
-  { name: 'Plays at home', note: 'Try spotting a loose piece. If you move your knight, what will it stop protecting?', draft: 'Hi Arjun, my child plays chess at home. Which batch would you suggest, and what time does it start? Could we visit the academy?' },
-  { name: 'Plays tournaments', note: 'Think of a game you lost. Which move first gave your opponent a chance, and what else could you have played?', draft: 'Hi Arjun, my child plays in chess tournaments. Which batch would you suggest, and when could we visit?' },
-  { name: 'Not sure', note: 'Tell Arjun what your child already enjoys about chess. He can help you decide where to start.', draft: 'Hi Arjun, I’m not sure which chess batch would suit my child. Could we arrange a visit and talk through the options?' },
+  { name: 'New to chess', note: 'Can a rook turn a corner on one move? Try tracing all the squares it can reach in a straight line.', draft: 'Hello Mathura Chess Academy, I’d like to enquire about admission. My child is new to chess.' },
+  { name: 'Plays at home', note: 'Try spotting a loose piece. If you move your knight, what will it stop protecting?', draft: 'Hello Mathura Chess Academy, I’d like to enquire about admission. My child plays chess at home.' },
+  { name: 'Plays tournaments', note: 'Think of a game you lost. Which move first gave your opponent a chance, and what else could you have played?', draft: 'Hello Mathura Chess Academy, I’d like to enquire about admission. My child plays in tournaments.' },
+  { name: 'Not sure', note: 'Tell the academy what your child already enjoys about chess. The coaching team can help you choose where to start.', draft: 'Hello Mathura Chess Academy, I’d like to enquire about admission. I’m not sure which level would suit my child.' },
 ] as const
 export type Level = '' | (typeof levels)[number]['name']
 export const routes = [
@@ -25,9 +34,9 @@ export const training = [
   { name: 'Intermediate tactics & strategy', description: 'Spot tactical patterns, build a plan from the position, and use game review to see where your decisions made a difference.' },
   { name: 'Tournament preparation', description: 'Practise playing with a clock, making decisions under time pressure, and reviewing your games afterward.' },
 ] as const
-export const defaultDraft = 'Hi Arjun, I’m interested in chess classes in Mathura. Which batches are available, and when could we visit?'
-export const visitDraft = 'Hi Arjun, could we arrange a visit to Mathura Chess Academy? Which batch could we visit, and where should we meet?'
-export const tournamentDraft = 'Hi Arjun, when is the next practice tournament in Mathura? How can a first-time player enter?'
+export const defaultDraft = 'Hello Mathura Chess Academy, I’d like to enquire about admission.'
+export const visitDraft = 'Hello Mathura Chess Academy, I’d like to arrange a visit and learn about admission.'
+export const tournamentDraft = 'Hello Mathura Chess Academy, I’d like information about tournament registration.'
 export const whatsapp = (draft: string) => `https://wa.me/919634191983?text=${encodeURIComponent(draft)}`
 
 export type Tournament = {

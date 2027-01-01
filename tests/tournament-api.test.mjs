@@ -135,11 +135,15 @@ test('native free registration reserves capacity, keeps private fields private, 
   assert.equal(draft.status, 201)
   const slug = draft.body.event.slug
   const registration = {
-    playerName: 'Synthetic Junior', ageAtCutoff: 12, ageGroup: 'U19', categoryName: 'Junior',
-    phone: '9634191983', guardianApproved: true, publicOptIn: false,
+    playerName: 'Synthetic Junior', dateOfBirth: '2014-04-03', ageAtCutoff: 99, ageGroup: 'U19', categoryName: 'Junior',
+    phone: '9634191983', club: 'Mathura Junior Club', publicShowClub: true, guardianApproved: true, publicOptIn: false,
     submissionKey: randomBytes(16).toString('hex').replace(/^(.{8})(.{4})(.{4})(.{4})(.*)$/, '$1-$2-$3-$4-$5'),
     statusToken: randomBytes(32).toString('base64url'),
   }
+  const missingDob = await call(`/api/events/${slug}/registrations`, { method: 'POST', body: { ...registration, dateOfBirth: '', submissionKey: randomUUID(), statusToken: randomBytes(32).toString('base64url') } })
+  assert.equal(missingDob.status, 400)
+  const invalidDob = await call(`/api/events/${slug}/registrations`, { method: 'POST', body: { ...registration, dateOfBirth: '2027-02-21', submissionKey: randomUUID(), statusToken: randomBytes(32).toString('base64url') } })
+  assert.equal(invalidDob.status, 400)
   const first = await call(`/api/events/${slug}/registrations`, { method: 'POST', body: registration })
   assert.equal(first.status, 201)
   assert.equal(first.body.status, 'payment-review')
@@ -152,6 +156,9 @@ test('native free registration reserves capacity, keeps private fields private, 
   const admin = await call('/api/organiser/registrations', { cookie: organiserCookie })
   const row = admin.body.registrations.find(entry => entry.reference === first.body.reference)
   assert.ok(row?.payment?.id)
+  assert.equal(row.dateOfBirth, '2014-04-03')
+  assert.equal(row.age, 12)
+  assert.equal(row.club, 'Mathura Junior Club')
   const approved = await call(`/api/organiser/payments/${row.payment.id}/approve`, { method: 'POST', cookie: organiserCookie, body: { verifiedAmount: 0, reason: 'Synthetic free-entry approval' } })
   assert.equal(approved.status, 200)
   assert.equal((await call(`/api/registration-status/${registration.statusToken}`)).body.status, 'confirmed')
@@ -165,7 +172,14 @@ test('native free registration reserves capacity, keeps private fields private, 
   assert.equal(publicList.body.players[0].name, 'Synthetic Public Junior')
   assert.equal(publicList.body.players[0].ratings.standard, 1450)
   assert.equal(publicList.body.players[0].fideId, '12345678')
+  assert.equal(publicList.body.players[0].club, '')
+  assert.equal(JSON.stringify(publicList.body).includes('Mathura Junior Club'), false)
   assert.equal(JSON.stringify(publicList.body).includes('9634191983'), false)
+  const csvResponse = await fetch(`${baseUrl}/api/organiser/registrations.csv?eventId=${draft.body.event.id}`, { headers: { cookie: organiserCookie } })
+  assert.equal(csvResponse.status, 200)
+  assert.match(await csvResponse.text(), /Synthetic Junior.*Mathura Junior Club/s)
+  const exportData = await call(`/api/organiser/events/${draft.body.event.id}/export.json`, { cookie: organiserCookie })
+  assert.equal(exportData.body.registrations.find(item => item.reference === first.body.reference).club, 'Mathura Junior Club')
 })
 
 test('organiser-provided spreadsheet preview imports repeatably without duplicating roster rows', async () => {
@@ -329,7 +343,7 @@ test('paid native registrations inherit the academy default QR and can restore i
   assert.equal(publicEvent.registrationOpen, true)
   assert.equal(publicEvent.payment.qrUrl, '/default-payment-qr.png')
   const registration = await call('/api/events/academy-default-qr/registrations', { method: 'POST', body: {
-    playerName: 'Synthetic QR Player', ageAtCutoff: 12, ageGroup: 'Open', categoryName: 'Open', phone: '9634191983',
+    playerName: 'Synthetic QR Player', dateOfBirth: '2014-04-03', ageAtCutoff: 12, ageGroup: 'Open', categoryName: 'Open', phone: '9634191983',
     guardianApproved: true, submissionKey: randomUUID(), statusToken: randomBytes(32).toString('base64url'),
   } })
   assert.equal(registration.status, 201)
@@ -367,7 +381,7 @@ test('one-seat capacity is atomic and retrying the same submission key is idempo
     eligibilityCutoff: '2027-06-20T00:00:00+05:30', categories: [{ name: 'Open', ages: ['U19'], ageRules: [{ label: 'U19', minAge: 4, maxAge: 19 }] }],
     fee: 0, capacity: 1, status: 'published', registrationMode: 'native',
   } })).body.event
-  const makeEntry = (name, phone) => ({ playerName: name, ageAtCutoff: 15, ageGroup: 'U19', categoryName: 'Open', phone, guardianApproved: true, submissionKey: randomUUID(), statusToken: randomBytes(32).toString('base64url') })
+  const makeEntry = (name, phone) => ({ playerName: name, dateOfBirth: '2011-04-03', ageAtCutoff: 15, ageGroup: 'U19', categoryName: 'Open', phone, guardianApproved: true, submissionKey: randomUUID(), statusToken: randomBytes(32).toString('base64url') })
   const same = makeEntry('Synthetic Idempotent Player', '9634191983')
   const [first, retry] = await Promise.all([
     call(`/api/events/${event.slug}/registrations`, { method: 'POST', body: same }),

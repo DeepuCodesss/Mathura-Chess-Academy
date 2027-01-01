@@ -123,7 +123,7 @@ function ageGroupFor(age: number, categories: Tournament['categories']) {
   return null
 }
 function Registration({ event, refresh }: { event: Tournament; refresh: () => void }) {
-  const [form, setForm] = useState({ playerName: '', dateOfBirth: '', age: '', categoryName: '', ageGroup: '', phone: '', fideId: '', aicfId: '', address: '', sex: '', guardianApproved: false, publicOptIn: false, publicName: '', publicShowFide: false, publicShowClub: false })
+  const [form, setForm] = useState({ playerName: '', dateOfBirth: '', age: '', categoryName: '', ageGroup: '', phone: '', fideId: '', aicfId: '', address: '', sex: '', club: '', guardianApproved: false, publicOptIn: false, publicName: '', publicShowFide: false, publicShowClub: false })
   const [entry, setEntry] = useState<any>(null)
   const [utr, setUtr] = useState('')
   const [proof, setProof] = useState<File | null>(null)
@@ -214,7 +214,7 @@ function Registration({ event, refresh }: { event: Tournament; refresh: () => vo
   if (step === 'review') return <section className="rounded border border-rule bg-white p-5 md:p-7">
     <h2 className="font-display text-2xl font-bold">Review your entry</h2>
     <p className="mt-1 text-muted">Check the details and fee before submitting. Use Edit to return to the form.</p>
-    <dl className="mt-4 divide-y divide-rule border-y border-rule">{[['Player', form.playerName], ['Date of birth', form.dateOfBirth], ['Category', `${form.categoryName} · ${form.ageGroup}`], ['Age at eligibility cutoff', form.age], ['Mobile', form.phone], ['FIDE ID', form.fideId || 'Not supplied'], ['AICF ID', form.aicfId || 'Not supplied'], ['Sex', form.sex || 'Not supplied'], ['Address', form.address || 'Not supplied'], ['Event', event.name], ['Date', date(event.starts)], ['Entry fee', money(event.fee)]].map(([label, value]) => <div key={label} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 py-3 text-sm"><dt className="text-muted">{label}</dt><dd className="font-semibold">{value}</dd></div>)}</dl>
+    <dl className="mt-4 divide-y divide-rule border-y border-rule">{[['Player', form.playerName], ['Date of birth', form.dateOfBirth], ['Category', `${form.categoryName} · ${form.ageGroup}`], ['Age at eligibility cutoff', form.age], ['Mobile', form.phone], ['FIDE ID', form.fideId || 'Not supplied'], ['AICF ID', form.aicfId || 'Not supplied'], ['Sex', form.sex || 'Not supplied'], ['School or Club', form.club || 'Not supplied'], ['Address', form.address || 'Not supplied'], ['Event', event.name], ['Date', date(event.starts)], ['Entry fee', money(event.fee)]].map(([label, value]) => <div key={label} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 py-3 text-sm"><dt className="text-muted">{label}</dt><dd className="font-semibold">{value}</dd></div>)}</dl>
     <div className="mt-5 flex flex-wrap gap-3"><button type="button" className={button} onClick={() => setStep('details')}>Edit details</button><button type="button" className="min-h-11 rounded border border-evergreen px-4 font-bold" disabled={busy} onClick={() => void createEntry()}>{busy ? 'Submitting…' : 'Confirm and submit entry'}</button></div>
     {message && <p role="alert" className="mt-3 font-semibold text-terracotta">{message}</p>}
   </section>
@@ -230,6 +230,7 @@ function Registration({ event, refresh }: { event: Tournament; refresh: () => vo
       <label className="text-sm font-bold">Parent or guardian mobile for a minor; player mobile for an adult<input required type="tel" autoComplete="tel" className={input} value={form.phone} onChange={e => setForm(current => ({ ...current, phone: e.target.value }))} /></label>
       <label className="text-sm font-bold">FIDE ID (optional)<input className={input} value={form.fideId} onChange={e => setForm(current => ({ ...current, fideId: e.target.value }))} /></label>
       <label className="text-sm font-bold">AICF ID (optional)<input className={input} value={form.aicfId} onChange={e => setForm(current => ({ ...current, aicfId: e.target.value }))} /></label>
+      <label className="text-sm font-bold">School or Club (optional)<input maxLength={120} autoComplete="organization" className={input} value={form.club} onChange={e => setForm(current => ({ ...current, club: e.target.value }))} /><span className="mt-1 block text-xs font-normal text-muted">Only the organiser can see this field.</span></label>
       <label className="text-sm font-bold">Sex (optional)<select className={input} value={form.sex} onChange={e => setForm(current => ({ ...current, sex: e.target.value }))}><option value="">Choose if you want</option><option value="male">Male</option><option value="female">Female</option><option value="prefer not to say">Prefer not to say</option></select></label>
       <label className="text-sm font-bold sm:col-span-2">Address (private)<textarea className={input} rows={2} value={form.address} onChange={e => setForm(current => ({ ...current, address: e.target.value }))} /></label>
     </div>

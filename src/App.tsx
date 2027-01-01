@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
-import { academy, address, affiliation, area, defaultDraft, eventDate, eventPath, events as initialEvents, eventStatus, feeAmount, levels, maps, phone, privatePreview, reportingTime, routes, schedule, tel, tournamentDraft, training, visitDraft, whatsapp } from './academy'
+import { academy, address, affiliation, area, defaultDraft, email, emailHref, eventDate, eventPath, events as initialEvents, eventStatus, feeAmount, levels, maps, privatePreview, reportingTime, routes, schedule, tournamentDraft, training, visitDraft, whatsapp } from './academy'
 import type { Level, Tournament } from './academy'
 import Organiser from './Organiser'
 import { RegistrationStatus, TournamentIndex, TournamentRoute } from './TournamentPages'
@@ -8,7 +8,7 @@ import { coachProfiles } from './coach-data'
 import { CoachOverview, CoachProfile } from './CoachPages'
 import { CopyControl } from './CopyControl'
 
-const wrap = 'mx-auto w-full max-w-[calc(1280px+11vw)] px-5 md:px-[5.5vw]'
+const wrap = 'mx-auto box-border w-[calc(100%-2.5rem)] max-w-[calc(1280px+11vw)] md:w-full md:px-[5.5vw]'
 const title = 'font-display text-page font-bold tracking-[-.046em] text-balance'
 const subhead = 'font-display text-subhead font-bold tracking-[-.025em] text-balance'
 const button = 'inline-flex min-h-[50px] items-center justify-between gap-3 rounded-md px-5 py-2.5 text-left text-ui font-bold transition-colors'
@@ -44,11 +44,11 @@ function Icon({ name, size = 20 }: { name: keyof typeof icons; size?: number }) 
 }
 
 function Wordmark({ footer = false }: { footer?: boolean }) {
-  return <a href="/" aria-label={`${academy} home`} className={`inline-flex min-h-11 w-fit shrink-0 items-center gap-2.5 leading-none max-[374px]:gap-1 ${footer ? 'mr-auto' : ''}`}>
-    <img src="/academy/optimized/academy-mark.webp" alt="" width={256} height={256} decoding="async" className={`shrink-0 rounded-full object-contain ${footer ? 'size-10' : 'size-[38px] max-[374px]:size-[27px] md:size-[52px]'}`} onError={e => { e.currentTarget.hidden = true }} />
+  return <a href="/" aria-label={`${academy} home`} className={`inline-flex min-h-11 w-fit shrink-0 items-center gap-2 leading-none sm:gap-2.5 ${footer ? 'mr-auto' : ''}`}>
+    <img src="/academy/optimized/academy-mark.webp" alt="" width={256} height={256} decoding="async" className={`shrink-0 rounded-full object-contain ${footer ? 'size-10' : 'size-8 min-[375px]:size-[38px] md:size-[52px]'}`} onError={e => { e.currentTarget.hidden = true }} />
     <span className="flex flex-col gap-0.5">
-      <strong className="font-display text-lg font-bold tracking-[-.035em] lg:text-[24px]">Mathura</strong>
-      <span className="text-sm font-semibold tracking-[-.035em] max-[374px]:tracking-[-.06em]">Chess Academy</span>
+      <strong className="font-display text-base font-bold tracking-[-.035em] min-[375px]:text-lg min-[1200px]:text-[24px]">Mathura</strong>
+      <span className="whitespace-nowrap text-[12px] font-semibold tracking-[-.04em] min-[375px]:text-sm">Chess Academy</span>
     </span>
   </a>
 }
@@ -63,7 +63,7 @@ function Photo({ file, alt, width, height, className, eager = false }: { file: s
 type Context = { intent?: 'visit'; level?: Level }
 type Entry = Context & { key: string; path: string; hash: string }
 const legacy: Record<string, string> = { '#classes': '/classes', '#coaches': '/coaches', '#visit': '/visit' }
-const pageTitle: Record<string, string> = { '/': 'Chess coaching in Mathura', '/about': 'About the academy', '/classes': 'Classes & fees', '/coaches': 'Your coaches', '/practice': 'Two rooks. One move.', '/tournaments': 'Tournaments', '/visit': 'Visit us in Mathura', '/admissions': 'Ask about admission', '/faq': 'Parent FAQs', '/organiser': 'Organiser sign-in' }
+const pageTitle: Record<string, string> = { '/': 'Chess classes in Mathura', '/about': 'About the academy', '/classes': 'Classes & fees', '/coaches': 'Your coaches', '/practice': 'Two rooks. One move.', '/tournaments': 'Tournaments', '/visit': 'Visit us in Mathura', '/admissions': 'Admissions', '/faq': 'Parent FAQs', '/organiser': 'Organiser sign-in' }
 let entryCounter = 0
 const entryKey = () => `${Date.now()}-${entryCounter++}`
 function readEntry(): Entry {
@@ -92,7 +92,7 @@ function Footer() {
           <a href="/faq" className={link}>Parent FAQs</a>
           <a href="/visit" className={link}>Visit us</a>
         </nav>
-        <a href={tel} className={`${link} flex-wrap gap-x-3`}><span className="font-normal">Arjun Arora</span><span className="whitespace-nowrap tabular-nums">{phone}</span></a>
+        <a href={emailHref} className={`${link} min-w-0 break-all font-semibold`}>{email}</a>
       </div>
       <Affiliation className="border-t border-current/20 pt-4 pb-6" />
     </div>
@@ -107,24 +107,24 @@ function Header({ path }: { path: string }) {
   const active = (href: string) => path === href || (href === '/tournaments' && path.startsWith('/tournaments/')) || (href === '/coaches' && path.startsWith('/coaches/'))
   useEffect(() => { drawer.current?.close() }, [path])
   useEffect(() => {
-    const media = matchMedia('(min-width: 1024px)')
+    const media = matchMedia('(min-width: 1200px)')
     const close = () => { if (media.matches) drawer.current?.close() }
     media.addEventListener('change', close)
     return () => media.removeEventListener('change', close)
   }, [])
   return <header className="border-b border-paper/20 bg-night text-paper">
-    <div className={`${wrap} flex min-h-[68px] items-center justify-between gap-2 max-[374px]:gap-0 max-[374px]:px-1.5 lg:min-h-[84px] lg:gap-5`}>
+    <div className={`${wrap} flex min-h-[68px] items-center justify-between gap-1 sm:gap-3 min-[1200px]:min-h-[84px] min-[1200px]:gap-5`}>
       <Wordmark />
-      <nav aria-label="Main navigation" className="hidden items-center gap-[clamp(13px,1.8vw,26px)] lg:flex">
+      <nav aria-label="Main navigation" className="hidden items-center gap-[clamp(13px,1.8vw,26px)] min-[1200px]:flex">
         {routes.map(([label, href]) => <a key={href} href={href} aria-current={active(href) ? 'page' : undefined} className={`relative inline-flex min-h-11 items-center text-ui font-semibold whitespace-nowrap no-underline transition-colors hover:text-gold ${active(href) ? 'text-gold after:absolute after:inset-x-0 after:bottom-1 after:h-0.5 after:rounded-full after:bg-gold' : 'text-paper'}`}>{label}</a>)}
       </nav>
       <div className="flex shrink-0 items-center gap-1 max-[374px]:gap-0 sm:gap-3">
-        <a href="/admissions" aria-current={path === '/admissions' ? 'page' : undefined} className={`inline-flex min-h-11 items-center gap-3 rounded-md border border-paper/35 px-3 text-sm font-bold no-underline transition-colors hover:border-gold hover:text-gold max-[374px]:px-1 lg:min-h-12 lg:px-5 lg:text-ui ${path === '/admissions' ? 'text-gold' : ''}`}>Admissions <span className="hidden lg:inline"><Icon name="external" size={17} /></span></a>
-        <button ref={trigger} type="button" aria-label="Open menu" aria-haspopup="dialog" aria-expanded={menuOpen} aria-controls="mobile-menu" onClick={() => { drawer.current?.showModal(); setMenuOpen(true); closeButton.current?.focus({ preventScroll: true }) }} className="-mr-2 grid size-11 shrink-0 place-items-center max-[374px]:mr-0 lg:hidden"><Icon name="menu" size={24} /></button>
+        <a href="/admissions" aria-current={path === '/admissions' ? 'page' : undefined} className={`hidden min-h-11 shrink-0 items-center rounded-md border border-paper/35 px-2 text-xs font-bold no-underline transition-colors hover:border-gold hover:text-gold min-[1200px]:inline-flex min-[1200px]:min-h-12 min-[1200px]:gap-3 min-[1200px]:px-5 min-[1200px]:text-ui ${path === '/admissions' ? 'text-gold' : ''}`}>Admissions <Icon name="external" size={17} /></a>
+        <button ref={trigger} type="button" aria-label={menuOpen ? 'Close menu' : 'Open menu'} aria-haspopup="dialog" aria-expanded={menuOpen} aria-controls="mobile-menu" onClick={() => { drawer.current?.showModal(); setMenuOpen(true); closeButton.current?.focus({ preventScroll: true }) }} className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2 rounded-md bg-gold px-2.5 font-bold text-night hover:bg-gold/85 focus-visible:outline-night min-[375px]:px-3 min-[1200px]:hidden"><span>Menu</span><Icon name="menu" size={21} /></button>
       </div>
     </div>
-    <dialog ref={drawer} id="mobile-menu" aria-labelledby="menu-title" onClose={() => setMenuOpen(false)} className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-[min(100%,380px)] max-w-none overflow-y-auto bg-night p-5 text-paper backdrop:bg-ink/65" onClick={e => { if (e.currentTarget === e.target) drawer.current?.close() }}>
-      <div className="mb-3 flex items-center justify-between"><h2 id="menu-title" className="font-display text-2xl font-bold">Menu</h2><button ref={closeButton} type="button" aria-label="Close menu" onClick={() => drawer.current?.close()} className="grid size-11 place-items-center"><Icon name="close" /></button></div>
+    <dialog ref={drawer} id="mobile-menu" aria-labelledby="menu-title" onClose={() => { setMenuOpen(false); trigger.current?.focus({ preventScroll: true }) }} className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-none w-[min(100%,380px)] max-w-none overflow-y-auto bg-night p-5 text-paper backdrop:bg-ink/65" onClick={e => { if (e.currentTarget === e.target) drawer.current?.close() }}>
+      <div className="sticky top-0 z-10 -mx-5 mb-3 flex items-center justify-between border-b border-paper/20 bg-night px-5 py-2"><h2 id="menu-title" className="font-display text-2xl font-bold">Menu</h2><button ref={closeButton} type="button" aria-label="Close menu" onClick={() => drawer.current?.close()} className="grid size-11 place-items-center"><Icon name="close" /></button></div>
       <nav aria-label="Mobile navigation" onClick={e => { if ((e.target as HTMLElement).closest('a')) drawer.current?.close() }}>
         {([['Home', '/'], ...routes, ['Admissions', '/admissions'], ['Parent FAQs', '/faq']] as const).map(([label, href]) => <a href={href} key={href} aria-current={active(href) ? 'page' : undefined} className={`flex min-h-12 items-center justify-between border-b border-paper/25 px-3 py-2 font-bold no-underline transition-colors hover:text-gold ${active(href) ? 'bg-paper/10 text-gold' : ''}`}>{label}<Icon name="arrow" size={17} /></a>)}
       </nav>
@@ -177,16 +177,14 @@ function Home({ onNavigate, now, onRegister, events }: EventProps & { events: To
         <div className="absolute inset-x-0 top-0 h-12 bg-linear-to-b from-night to-transparent lg:inset-y-0 lg:right-auto lg:h-auto lg:w-[64%] lg:bg-linear-to-r lg:from-night/75 lg:via-night/35" />
       </div>
       <div className={`${wrap} flex items-center pt-6 pb-2 lg:min-h-[clamp(540px,43.5vw,740px)] lg:pt-[clamp(48px,5.5vw,108px)] lg:pb-10`}>
-        <div className="min-w-0">
+        <div className="w-full min-w-0">
           <p className="flex items-center gap-2.5 text-ui font-bold text-mist"><span className="text-gold"><Icon name="pin" size={18} /></span>{area}, Mathura</p>
-          <h1 id="home-hero" tabIndex={-1} className="mt-4 font-display leading-[.98] font-bold tracking-[-.06em] lg:mt-6">
-            <span className="block text-[clamp(3rem,14.7vw,5.25rem)] text-gold lg:text-[clamp(4rem,6.75vw,7rem)]">Mathura</span>
-            <span className="mt-1.5 block text-[clamp(1.875rem,11.35vw,4.25rem)] max-[374px]:text-[9.5vw] lg:mt-2 lg:text-[clamp(3.5rem,6.1vw,6.4rem)]">Chess Academy</span>
-          </h1>
-          <p className="mt-4 max-w-[45ch] text-base leading-relaxed text-mist lg:mt-6 lg:text-lede">In-person chess coaching for ages 4–19, from learning the rules to preparing for tournaments.</p>
+          <p className="mt-4 font-display text-xl font-bold tracking-tight text-gold sm:text-2xl">Mathura Chess Academy</p>
+          <h1 id="home-hero" tabIndex={-1} className="mt-2 w-full max-w-[12ch] font-display text-[clamp(2.25rem,10.5vw,5.75rem)] md:max-w-[17ch] leading-[.98] font-bold tracking-[-.055em] text-balance">Train the Mind. Transform the Future.</h1>
+          <p className="mt-4 max-w-[48ch] text-base leading-relaxed text-mist lg:mt-6 lg:text-lede">Chess is your child’s brain gym. Every move is an opportunity to sharpen focus, build patience and develop the habit of thinking ahead.</p>
           <div className="mt-5 flex flex-col gap-2 lg:mt-8 lg:flex-row lg:items-center lg:gap-8">
-            <a href="/classes" className={`${gold} lg:min-h-14 lg:min-w-[232px]`}>See classes &amp; fees <Icon name="arrow" /></a>
-            <a href="/admissions" className={`${link} self-start lg:self-center`}>Ask about admission <Icon name="arrow" /></a>
+            <a href="/classes" className={`${gold} lg:min-h-14 lg:min-w-[232px]`}>View classes &amp; fees <Icon name="arrow" /></a>
+            <a href="/admissions" className={`${link} self-start lg:self-center`}>Admissions <Icon name="arrow" /></a>
           </div>
           <dl aria-label="Class schedule and fees" className="mt-9 hidden w-fit items-center gap-4 border-t border-paper/35 pt-5 text-ui lg:flex">
             <div><dt className="sr-only">Class days</dt><dd className="font-bold">{schedule.daysShort}</dd></div>
@@ -237,7 +235,8 @@ function Home({ onNavigate, now, onRegister, events }: EventProps & { events: To
         <div>
           <h2 id="home-classes" className={sectionTitle}>Classes and fees</h2>
           <p className="mt-3 text-lg font-bold">{schedule.days} <span className="hidden text-mist sm:inline">·</span><br className="sm:hidden" /> {schedule.window}</p>
-          <p className="mt-2 text-mist">Ask Arjun for the exact start and end time of each batch.</p>
+          <p className="mt-2 text-mist">{schedule.monthlyIncludes} {schedule.weekendDetails}</p>
+          <p className="mt-2 text-sm font-semibold text-gold">{schedule.enrolledTournamentBenefit}</p>
           <a href="/classes" className={`${link} mt-2 text-gold`}>See class details <Icon name="arrow" size={17} /></a>
         </div>
         <p className="border-t border-paper/30 pt-5 md:border-t-0 md:border-l md:pt-0 md:pl-10 lg:pl-14"><strong className={`${feeType} text-gold`}>{schedule.fee}</strong><span className="ml-3 whitespace-nowrap text-mist">per month</span></p>
@@ -259,10 +258,10 @@ function Home({ onNavigate, now, onRegister, events }: EventProps & { events: To
         </div>
         <div className="border-t border-rule pt-5 md:border-t-0 md:border-l md:pt-0 md:pl-8 lg:pl-12">
           <h3 className={subhead}>Ask about admission or a visit</h3>
-          <p className={`${quiet} mt-3 max-w-[430px]`}>Not sure which batch to visit? Ask Arjun about timings and where to meet before you travel.</p>
+          <p className={`${quiet} mt-3 max-w-[430px]`}>The class schedule and academy address are listed here. Contact the academy if you need help arranging a visit.</p>
           <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1">
             <a href="/admissions" className={primary} onClick={e => { if (plainClick(e)) { e.preventDefault(); onNavigate('/admissions', { intent: 'visit' }) } }}>Draft a WhatsApp enquiry <Icon name="arrow" size={17} /></a>
-            <a href={tel} className={link}>Call Arjun · {phone}</a>
+            <a href={emailHref} className={link}>Contact the academy by email <Icon name="arrow" size={17} /></a>
           </div>
         </div>
       </div>
@@ -277,8 +276,8 @@ function About() {
         <div className="min-w-0">
           <p className={`${sectionLabel} mb-4 flex items-center gap-3 text-gold`}><span aria-hidden="true" className="h-px w-7 bg-gold" />About the academy</p>
           <h1 id="about-title" tabIndex={-1} className={title}>{academy}</h1>
-          <p className="mt-4 max-w-[42ch] text-lede text-mist">A place for ages 4–19 to learn chess in person, play with others and build the habits that make for better decisions at the board.</p>
-          <a href="/admissions" className={`${gold} mt-6`}>Ask about admission <Icon name="arrow" size={18} /></a>
+          <p className="mt-4 max-w-[42ch] text-lede text-mist">Chess classes at our academy in {area}, Mathura, for ages 4–19. Players learn at the board, play with others and build the habits that make for better decisions.</p>
+          <a href="/admissions" className={`${gold} mt-6`}>Admissions <Icon name="arrow" size={18} /></a>
           <Affiliation className="mt-5 border-t border-paper/30 pt-4" />
         </div>
         <figure className="grid min-w-0 justify-items-center rounded-md border border-paper/25 bg-night px-4 pt-7 pb-6 md:pt-9 md:pb-8 lg:pt-12 lg:pb-9">
@@ -306,7 +305,7 @@ function About() {
     <div className="border-y border-rule bg-surface"><CoachesSummary headingId="about-coaches" /></div>
     <section aria-labelledby="about-visit" className={`${wrap} py-9 lg:py-14`}>
       <div className="flex flex-wrap items-center justify-between gap-5 rounded-sm bg-evergreen px-5 py-6 text-paper md:px-8 md:py-8 lg:gap-8">
-        <div><h2 id="about-visit" className={subhead}>Find us in {area}</h2><p className="mt-2 leading-relaxed text-mist">See where we meet and what to ask before visiting.</p></div>
+        <div><h2 id="about-visit" className={subhead}>Find us in {area}</h2><p className="mt-2 leading-relaxed text-mist">Chess classes are held at our academy in {area}, Mathura.</p></div>
         <div className="flex flex-wrap gap-2.5"><a href="/classes" className={gold}>See classes &amp; fees <Icon name="arrow" size={17} /></a><a href="/visit" className={lightOutline}>Plan a visit <Icon name="arrow" size={17} /></a></div>
       </div>
     </section>
@@ -317,13 +316,13 @@ function Classes({ level, onLevel, onNavigate }: { level: Level; onLevel: (level
   const choice = levels.find(item => item.name === level)
   return <div className={`${wrap} py-9 md:py-[62px]`}>
     <h1 tabIndex={-1} className={title}>Classes &amp; fees</h1>
-    <p className="mt-4 text-lede text-muted">In-person chess coaching for ages 4–19 in {area}.</p>
+    <p className="mt-4 text-lede text-muted">Chess classes at our academy in {area}, Mathura, for ages 4–19.</p>
     <div className="mt-7 grid border-t border-rule md:mt-12 md:grid-cols-[.91fr_1.09fr] md:pt-9">
       <section className="pt-4 md:pr-10 md:pt-0 lg:pr-16">
         <h2 className={`${subhead} hidden md:block`}>When we meet</h2>
         <h3 className={`${itemTitle} md:mt-7`}>{schedule.days}</h3>
-        <p className={`${quiet} mt-2`}>{schedule.window}.<br />Ask Arjun for each batch’s start and end time.</p>
-        <div className="mt-5 flex flex-wrap items-baseline gap-3 border-t border-rule pt-4 md:mt-9 md:pt-6"><strong className={feeType}>{schedule.fee}</strong><span className="text-muted">per month</span></div>
+        <p className={`${quiet} mt-2`}>{schedule.window}.</p>
+        <div className="mt-5 flex flex-wrap items-baseline gap-3 border-t border-rule pt-4 md:mt-9 md:pt-6"><strong className={feeType}>{schedule.fee}</strong><span className="text-muted">per month</span></div><p className={`${quiet} mt-3`}>{schedule.monthlyIncludes}</p><div className="mt-5 border-t border-rule pt-4"><h3 className="font-bold">Weekend practice and tournaments</h3><p className={`${quiet} mt-2`}>{schedule.weekendDetails}</p><p className="mt-3 font-semibold">{schedule.enrolledTournamentBenefit}</p><p className={`${quiet} mt-2 text-sm`}>Some listed tournaments have their own entry fee. Check the event details before registering.</p></div>
         <a href="/faq#fees" className={`${link} mt-2 md:mt-4`}>Questions about fees <Icon name="arrow" size={18} /></a>
       </section>
       <section className="mt-4 border-t border-rule pt-4 md:mt-0 md:border-t-0 md:border-l md:pt-0 md:pl-10 lg:pl-16">
@@ -338,10 +337,10 @@ function Classes({ level, onLevel, onNavigate }: { level: Level; onLevel: (level
         </fieldset>
         <div aria-live="polite" className="mt-5 min-h-22 max-w-lg md:mt-8">
           <p className="font-bold">{choice ? 'A sample lesson prompt' : 'Choose a level (optional)'}</p>
-          <p className={`${quiet} mt-2`}>{choice?.note ?? 'See an example of what your child might practise, or ask Arjun directly about a batch.'}</p>
+          <p className={`${quiet} mt-2`}>{choice?.note ?? 'Choose a level to see a sample lesson. The weekly schedule and fee are listed beside these options.'}</p>
         </div>
         <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-1">
-          <a href="/admissions" className={`${primary} max-sm:w-full md:min-w-[204px]`} onClick={e => { if (plainClick(e)) { e.preventDefault(); onNavigate('/admissions', { level }) } }}>Ask about a batch <Icon name="arrow" /></a>
+          <a href="/admissions" className={`${primary} max-sm:w-full md:min-w-[204px]`} onClick={e => { if (plainClick(e)) { e.preventDefault(); onNavigate('/admissions', { level }) } }}>Contact the academy <Icon name="arrow" /></a>
           <a href="/practice" className={link}>Try a sample lesson <Icon name="arrow" size={17} /></a>
         </div>
       </section>
@@ -356,11 +355,11 @@ function ContactProfile({ larger = false }: { larger?: boolean }) {
     <a href="/coaches/arjun-arora" aria-label="View Arjun Arora’s achievements" className="coach-portrait-frame block aspect-[.8] w-[97px] shrink-0 overflow-hidden rounded-sm transition-shadow duration-200 hover:shadow-md md:w-[110px]">
       <img src={arjun.photo} alt="" width={arjun.width} height={arjun.height} loading="eager" decoding="async" className="h-full w-full object-cover object-top" />
     </a>
-    <div className="min-w-0"><a href="/coaches/arjun-arora" className="block min-h-11 w-fit no-underline hover:text-terracotta"><h2 className={subhead}>{arjun.name}</h2><p className="mt-1 text-note">{arjun.role}</p><span className="text-sm font-bold text-terracotta">View achievements →</span></a>{larger && <a href={tel} className={`${link} whitespace-nowrap tabular-nums`}>{phone}</a>}</div>
+    <div className="min-w-0"><a href="/coaches/arjun-arora" className="block min-h-11 w-fit no-underline hover:text-terracotta"><h2 className={subhead}>{arjun.name}</h2><p className="mt-1 text-note">{arjun.role}</p><span className="text-sm font-bold text-terracotta">View achievements →</span></a></div>
   </div>
 }
 
-function Enquiry({ value, update, label = 'Your message to Arjun', suggested, useSuggested }: { value: string; update: (value: string) => void; label?: string; suggested?: string; useSuggested?: () => void }) {
+function Enquiry({ value, update, label = 'Message to the academy', suggested, useSuggested }: { value: string; update: (value: string) => void; label?: string; suggested?: string; useSuggested?: () => void }) {
   const [blank, setBlank] = useState(false)
   const field = useRef<HTMLTextAreaElement>(null)
   return <div>
@@ -380,11 +379,11 @@ function Enquiry({ value, update, label = 'Your message to Arjun', suggested, us
 function Admissions({ route, manual, setManual }: { route: Entry; manual: { text: string; source: string } | null; setManual: (draft: { text: string; source: string } | null) => void }) {
   const proposed = route.intent === 'visit' ? visitDraft : levels.find(item => item.name === route.level)?.draft ?? defaultDraft
   return <div className={`${wrap} py-9 md:py-[60px]`}>
-    <h1 tabIndex={-1} className={title}>Ask about admission</h1>
+    <h1 tabIndex={-1} className={title}>Admissions</h1>
     <div className="mt-6 grid md:mt-11 md:grid-cols-[.78fr_1.22fr] md:gap-12 md:border-t md:border-rule md:pt-11 lg:gap-20">
       <section className="pb-6">
         <ContactProfile larger />
-        <p className={`${quiet} mt-5 max-w-[390px] md:mt-8`}>Arjun can help you choose a batch and arrange a visit. You can review your message before opening WhatsApp.</p>
+        <p className={`${quiet} mt-5 max-w-[390px] md:mt-8`}>Contact the academy about admission or arranging a visit. You can edit the message before opening WhatsApp.</p>
         <a href="/classes" className={`${link} mt-3 md:mt-7`}>See class times and fees <Icon name="arrow" size={17} /></a>
       </section>
       <section className="border-t border-rule pt-6 md:border-0 md:pt-0">
@@ -417,9 +416,7 @@ function Practice() {
   </div>
 }
 
-function TournamentList({ message, setMessage, now, onRegister, events }: EventProps & { events: Tournament[]; message: string; setMessage: (message: string) => void }) {
-  const modal = useRef<HTMLDialogElement>(null)
-  const [open, setOpen] = useState(false)
+function TournamentList({ now, onRegister, events }: EventProps & { events: Tournament[] }) {
   return <div className={`${wrap} py-9 md:py-[56px]`}>
     <h1 tabIndex={-1} className={title}>Tournaments</h1>
     {events.map(event => <EventOverview key={event.slug} event={event} now={now} onRegister={onRegister} />)}
@@ -427,12 +424,12 @@ function TournamentList({ message, setMessage, now, onRegister, events }: EventP
     <div className="min-w-0">
       {!events.length && <>
         <p className="mt-4 max-w-[42ch] text-lede text-muted">We’ll post the next Mathura tournament date here once it’s confirmed.</p>
-        <button type="button" className={`${primary} mt-5 md:mt-7`} onClick={() => { setOpen(true); modal.current?.showModal() }}>Ask Arjun about the next event <Icon name="arrow" size={19} /></button>
+        <a href="/faq#tournament-fees" className={primary + " mt-5 md:mt-7"}>How tournament registration works <Icon name="arrow" size={19} /></a>
       </>}
       <section className="mt-9 border-t border-rule pt-7 md:mt-14 md:pt-9">
         <h2 className={subhead}>Playing your first tournament?</h2>
         <ul className={`${quiet} mt-4 space-y-3 md:mt-6 md:space-y-5`}>
-          {['Check the age group and the last date to enter.', 'Find the reporting time. The first round may start later.', 'Ask what to bring and whether there’s an entry fee.'].map(text => <li key={text} className="flex gap-3 before:mt-[.6em] before:size-2 before:shrink-0 before:bg-evergreen">{text}</li>)}
+          {['Check the age group and the last date to enter.', 'Find the reporting time. The first round may start later.', 'Check the event page for what to bring and its configured entry fee.'].map(text => <li key={text} className="flex gap-3 before:mt-[.6em] before:size-2 before:shrink-0 before:bg-evergreen">{text}</li>)}
         </ul>
       </section>
     </div>
@@ -442,11 +439,6 @@ function TournamentList({ message, setMessage, now, onRegister, events }: EventP
       </div>
       <figcaption className="mt-3 flex items-center gap-3 text-note text-muted"><span aria-hidden="true" className="h-px w-6 shrink-0 bg-evergreen/50" />Shiva Gautam at the board</figcaption>
     </figure>}
-    <dialog ref={modal} aria-labelledby="tournament-dialog-title" onClose={() => setOpen(false)} onClick={e => { if (e.currentTarget === e.target) modal.current?.close() }} className="fixed inset-0 m-auto max-h-[90dvh] w-[min(92%,560px)] overflow-y-auto rounded-[4px] bg-paper text-ink backdrop:bg-night/70">
-      <div className="p-5 md:p-7"><div className="mb-4 flex items-center justify-between gap-3"><h2 id="tournament-dialog-title" className={subhead}>Tournament enquiry</h2><button type="button" autoFocus aria-label="Close enquiry" className="grid size-11 place-items-center" onClick={() => modal.current?.close()}><Icon name="close" /></button></div>
-        {open && <Enquiry value={message} update={setMessage} />}<a href={tel} className={`${link} mt-2`}>Call Arjun {phone}</a>
-      </div>
-    </dialog>
     </div>
   </div>
 }
@@ -456,7 +448,7 @@ function RegisterButton({ event, now, onRegister, panel = false }: EventProps & 
   if (info.action === 'none') return <p className="text-sm font-bold">{info.status}</p>
   if (info.action === 'form' && !privatePreview) return <a href={info.url} target="_blank" rel="noreferrer" className={`${primary} ${panel ? 'w-full' : ''}`}>Register now <Icon name="external" size={18} /></a>
   return <button type="button" aria-haspopup="dialog" className={`${primary} ${panel ? 'w-full' : ''}`} onClick={e => onRegister(event, e.currentTarget)}>
-    {info.action === 'enquiry' && !privatePreview ? 'Ask Arjun about registration' : panel && info.action === 'form' ? 'Register now' : 'Register'} <Icon name="arrow" size={18} />
+    {info.action === 'enquiry' && !privatePreview ? 'Contact the event organiser' : panel && info.action === 'form' ? 'Register now' : 'Register'} <Icon name="arrow" size={18} />
   </button>
 }
 
@@ -566,7 +558,7 @@ function RegistrationDialog({ event, now, onDismiss }: { event: Tournament; now:
   const close = useRef<HTMLButtonElement>(null)
   const info = eventStatus(event, now)
   const preview = privatePreview && event.status !== 'draft' && event.status !== 'archived'
-  const [draft, setDraft] = useState(() => `Hi Arjun, could you confirm how to register for the ${event.name}? Is the entry fee ${feeAmount(event)} per player?`)
+  const [draft, setDraft] = useState(() => `Hello Mathura Chess Academy, I?d like information about registration for ${event.name}.`)
   useLayoutEffect(() => {
     modal.current?.showModal()
     close.current?.focus()
@@ -583,7 +575,7 @@ function RegistrationDialog({ event, now, onDismiss }: { event: Tournament; now:
       </div>
       {preview ? <SampleRegistration event={event} />
         : info.action === 'form' ? <><a href={info.url} target="_blank" rel="noreferrer" className={`${primary} w-full`}>Continue to registration form <Icon name="external" size={18} /></a><p className={`${quiet} mt-3`}>Opening the organiser’s form does not confirm an entry.</p></>
-        : info.action === 'enquiry' ? <Enquiry value={draft} update={setDraft} label="Ask Arjun about registration" />
+        : info.action === 'enquiry' ? <Enquiry value={draft} update={setDraft} label="Contact the event organiser" />
         : <p role="status">{info.status}</p>}
       <button type="button" className={`${link} mt-3 underline`} onClick={dismiss}>Close panel</button>
     </div>
@@ -600,26 +592,29 @@ function Visit({ onNavigate }: { onNavigate: (href: string, ctx: Context) => voi
       </section>
       <section className="min-w-0 border-t border-paper/20 pt-6 md:border-t-0 md:border-l md:pt-0 md:pl-10 lg:pl-[70px]">
         <ContactProfile />
-        <p className="mt-5 max-w-[425px] leading-relaxed text-mist md:mt-8 md:text-lg">Before you travel, call Arjun to check which batch to visit and where to meet.</p>
-        <a href={tel} className="mt-3 inline-flex min-h-11 items-center text-subhead font-semibold tracking-tight whitespace-nowrap tabular-nums md:mt-6">{phone}</a>
-        <div><a href="/admissions" className={`${link} text-gold`} onClick={e => { if (plainClick(e)) { e.preventDefault(); onNavigate('/admissions', { intent: 'visit' }) } }}>Ask about a visit <Icon name="arrow" size={17} /></a></div>
+        <p className="mt-5 max-w-[425px] leading-relaxed text-mist md:mt-8 md:text-lg">Regular coaching is Monday to Thursday, with two batches between 4 and 6 pm. Contact the academy to arrange a visit.</p>
+        <a href={emailHref} className="mt-3 inline-flex min-h-11 items-center break-all font-semibold underline underline-offset-4 md:mt-6">{email}</a>
+        <div><a href="/admissions" className={`${link} text-gold`} onClick={e => { if (plainClick(e)) { e.preventDefault(); onNavigate('/admissions', { intent: 'visit' }) } }}>Arrange a visit <Icon name="arrow" size={17} /></a></div>
       </section>
     </div>
   </div>
 }
 
 const faqs: { id: string; question: string; answer: ReactNode }[] = [
-  { id: 'start', question: 'Can my child start from scratch?', answer: 'Yes. Beginners can start with how each piece moves. Ask Arjun which batch would suit your child.' },
-  { id: 'batch', question: 'How do we choose a batch?', answer: `Tell Arjun what your child can already play and when you can come. There are ${schedule.window.toLowerCase()}, ${schedule.days}.` },
-  { id: 'fees', question: 'What is the monthly fee?', answer: `Tuition is ${schedule.fee} per month. Ask Arjun what’s included before you enrol.` },
-  { id: 'tournament-fees', question: 'Are tournament fees included?', answer: 'Check with Arjun about the specific tournament before you enter.' },
-  { id: 'location', question: 'Where are classes held?', answer: <>{address.join(', ')}. <a className={`${link} underline`} href="/visit">Visit us <Icon name="arrow" size={17} /></a></> },
+  { id: 'start', question: 'Can my child start from scratch?', answer: 'Yes. Beginners can start with how each piece moves, learn the rules at the board and build up from there.' },
+  { id: 'batch', question: 'When are classes and how long are they?', answer: <>{schedule.days} are regular coaching days, with {schedule.window.toLowerCase()}. Exact individual batch slots are not published.</> },
+  { id: 'fees', question: 'What does the monthly fee include?', answer: <>{schedule.fee} per month covers regular coaching and weekend practice sessions. {schedule.enrolledTournamentBenefit} Separately listed tournaments can have their own entry fee; check the event details.</> },
+  { id: 'weekends', question: 'What happens on weekends?', answer: <>{schedule.weekendDetails} {schedule.enrolledTournamentBenefit}</> },
+  { id: 'age', question: 'What ages can join?', answer: 'Classes are for ages 4–19.' },
+  { id: 'location', question: 'Where are classes held?', answer: <>{address.join(', ')}. <a className={link} href="/visit">Directions and visit details <Icon name="arrow" size={17} /></a></> },
+  { id: 'tournament-fees', question: 'How do I register for a tournament?', answer: <>Open the tournament page to see its categories, configured fee, deadline and registration method. Some events use the academy form; others link to an external event site. <a className={link} href="/tournaments">View tournaments <Icon name="arrow" size={17} /></a></> },
 ]
+
 function FAQ({ fee }: { fee: boolean }) {
   return <div className={`${wrap} py-9 md:py-[60px]`}>
     <h1 tabIndex={-1} className={title}>Parent FAQs</h1>
     <div className="mt-6 grid gap-7 md:grid-cols-[.68fr_1.32fr] md:gap-12 lg:gap-20">
-      <aside className="order-last pt-2 md:order-first md:pt-4"><h2 className={subhead}>Need help with a visit?</h2><p className={`${quiet} mt-3 max-w-[365px]`}>Arjun can help you choose a batch and arrange a time to visit.</p><a href="/admissions" className={`${primary} mt-5 min-w-[145px] md:mt-8`}>Ask Arjun <Icon name="arrow" size={18} /></a></aside>
+      <aside className="order-last pt-2 md:order-first md:pt-4"><h2 className={subhead}>More questions?</h2><p className={`${quiet} mt-3 max-w-[365px]`}>The academy schedule, fees, location and tournament information are on this site.</p><a href="/admissions" className={`${primary} mt-5 min-w-[145px] md:mt-8`}>Admissions <Icon name="arrow" size={18} /></a></aside>
       <section aria-label="Parent questions">
         <div className="border-t border-rule">{faqs.map(({ id, question, answer }) => <details id={id} key={id} name="parent-questions" open={id === (fee ? 'fees' : 'start')} className="group border-b border-rule">
           <summary className="flex min-h-[58px] list-none items-center justify-between gap-3 py-3 text-lg font-semibold md:min-h-[68px] md:text-xl [&::-webkit-details-marker]:hidden">{question}<span className="group-open:hidden"><Icon name="plus" /></span><span className="hidden group-open:block"><Icon name="minus" /></span></summary>
@@ -726,10 +721,10 @@ export default function App() {
     const publicOrigin = import.meta.env.VITE_PUBLIC_SITE_URL?.replace(/\/$/, '')
     const isPublicOrigin = Boolean(publicOrigin && location.origin === publicOrigin)
     if (robots) robots.content = privateRoute || !isPublicOrigin ? 'noindex, nofollow' : 'index, follow'
-    const description = route.path === '/' ? 'In-person chess classes in Mathura for ages 4–19, from first moves to tournament play.'
+    const description = route.path === '/' ? 'Chess classes at our academy in Mahavidhya Colony, Mathura, for ages 4–19. Regular coaching is Monday to Thursday, with weekend practice sessions.'
       : route.path === '/tournaments' ? 'See upcoming chess tournaments in Mathura, event details, player lists and registration information.'
       : detail && event ? `${event.name} in Mathura. Check the schedule, categories, player list and registration details.`
-      : route.path === '/classes' ? 'In-person chess classes in Mathura for children and young players, with small groups and tournament preparation.'
+      : route.path === '/classes' ? 'Chess classes at our academy in Mahavidhya Colony, Mathura, for ages 4–19. See monthly coaching, weekend practice and tournament information.'
       : route.path === '/coaches' || coach ? 'Meet Mathura Chess Academy coaches and explore their chess credentials and tournament results.'
       : pageTitle[route.path] ? `${pageTitle[route.path]} at Mathura Chess Academy.` : ''
     const descriptionTag = document.querySelector<HTMLMetaElement>('meta[name="description"]')

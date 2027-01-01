@@ -1,6 +1,6 @@
 {
   "title": "Mathura Chess Academy",
-  "description": "In-person chess coaching in Mathura for ages 4–19, from learning the rules to preparing for tournaments.",
+  "description": "Chess classes at our academy in Mahavidhya Colony, Mathura, for ages 4 to 19. Regular coaching is Monday to Thursday, with weekend practice sessions.",
   "robots": {
     "index": false
   },
@@ -8,5 +8,10 @@
     "addBypassLinks": false,
     "ignoreReducedMotion": false
   },
-  "icons": { "icon": "/academy/academy-icon.png" }
+  "icons": {
+    "icon": "/academy/academy-icon.png"
+  },
+  "openGraph": {
+    "image": "/academy/optimized/Mathura-Sunset-Hero-1280.webp"
+  }
 }

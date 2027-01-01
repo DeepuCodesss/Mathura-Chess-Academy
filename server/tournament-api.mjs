@@ -448,11 +448,12 @@ function registerNative(db, eventRow, input) {
   if (event.registrationMode !== 'native') throw Object.assign(new Error('This event is not using native registration.'), { statusCode: 409 })
   const playerName = String(input.playerName || '').trim().replace(/\s+/g, ' ')
   const dateOfBirth = String(input.dateOfBirth || '').trim()
-  const age = dateOfBirth ? ageAtDateOfBirth(dateOfBirth, event.eligibilityCutoff || event.starts) : Number(input.ageAtCutoff)
+  if (!dateOfBirth) throw new Error('Enter the player date of birth.')
+  const age = ageAtDateOfBirth(dateOfBirth, event.eligibilityCutoff || event.starts)
   const ageGroup = String(input.ageGroup || '').trim()
   const group = event.categories.find(category => category.name === String(input.categoryName || '').trim())
   if (playerName.length < 2 || playerName.length > 80) throw new Error('Enter a player name between 2 and 80 characters.')
-  if (dateOfBirth && !Number.isInteger(age)) throw new Error('Enter a valid date of birth on or before the event eligibility date.')
+  if (!Number.isInteger(age)) throw new Error('Enter a valid date of birth on or before the event eligibility date.')
   if (!Number.isInteger(age) || age < 0 || age > 120) throw new Error('Enter the player age at the stated eligibility cutoff.')
   if (!group || !group.ages.includes(ageGroup)) throw new Error('Choose an age group belonging to this tournament category.')
   const ageRule = group.ageRules?.find(rule => rule.label === ageGroup)
@@ -469,11 +470,13 @@ function registerNative(db, eventRow, input) {
   const aicfId = String(input.aicfId || '').trim().slice(0, 60)
   const sex = ['male', 'female', 'prefer not to say'].includes(String(input.sex || '').toLowerCase()) ? String(input.sex).toLowerCase() : ''
   const address = String(input.address || '').trim().slice(0, 500)
+  const club = String(input.club || '').trim().slice(0, 120)
   const publicOptIn = input.publicOptIn === true
   const showFideId = publicOptIn && Boolean(fideId)
   const showAicfId = publicOptIn && Boolean(aicfId)
   const showSex = publicOptIn && Boolean(sex) && sex !== 'prefer not to say'
-  const showClub = publicOptIn && input.publicShowClub === true && Boolean(String(input.club || '').trim())
+  // School or club data is organiser-only unless the organiser explicitly approves it later.
+  const showClub = false
   const publicDisplayName = publicOptIn ? publicName(input.publicName || playerName) : ''
   if (publicOptIn && publicDisplayName.length < 2) throw new Error('Enter the display name or turn off public listing.')
   const submissionKey = String(input.submissionKey || '')
@@ -499,7 +502,7 @@ function registerNative(db, eventRow, input) {
     const reservedUntil = new Date(now.getTime() + 20 * 60 * 1000).toISOString()
     const reference = entryReference()
     const inserted = db.prepare(`INSERT INTO registrations(tournament_id,reference,status,status_token_hash,submission_key,identity_key,player_name,age_at_cutoff,age_group,guardian_phone,fide_id,date_of_birth,aicf_id,address,sex,guardian_approved,public_opt_in,public_name,public_show_fide,public_show_club,public_show_aicf,public_show_sex,eligibility_review,source_type,club,reserved_until,created_at,updated_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'native',?,?,?,?)`).run(event.id, reference, status, tokenHash, submissionKey, identityKey, playerName, age, ageGroup, phone, fideId, dateOfBirth, aicfId, address, sex, minor ? 1 : 0, publicOptIn ? 1 : 0, publicDisplayName, showFideId ? 1 : 0, showClub ? 1 : 0, showAicfId ? 1 : 0, showSex ? 1 : 0, eligibilityReview ? 1 : 0, String(input.club || '').trim().slice(0, 120), reservedUntil, now.toISOString(), now.toISOString())
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'native',?,?,?,?)`).run(event.id, reference, status, tokenHash, submissionKey, identityKey, playerName, age, ageGroup, phone, fideId, dateOfBirth, aicfId, address, sex, minor ? 1 : 0, publicOptIn ? 1 : 0, publicDisplayName, showFideId ? 1 : 0, showClub ? 1 : 0, showAicfId ? 1 : 0, showSex ? 1 : 0, eligibilityReview ? 1 : 0, club, reservedUntil, now.toISOString(), now.toISOString())
     const registrationId = Number(inserted.lastInsertRowid)
     db.prepare('INSERT INTO payments(registration_id,amount,method,status,created_at,updated_at) VALUES(?,?,?,?,?,?)')
       .run(registrationId, event.fee, event.fee > 0 ? 'upi' : 'free', event.fee > 0 ? 'awaiting-payment' : 'submitted', now.toISOString(), now.toISOString())
@@ -1022,9 +1025,9 @@ export function tournamentApi(root) {
         }
         if (method === 'GET' && url.pathname === '/api/organiser/registrations.csv') {
           const eventId = Number(url.searchParams.get('eventId') || 0) || null
-          const rows = database().prepare('SELECT reference,player_name,age_group,age_at_cutoff,date_of_birth,guardian_phone,fide_id,aicf_id,sex,address,status,created_at FROM registrations WHERE (? IS NULL OR tournament_id=?) ORDER BY created_at DESC LIMIT 5000').all(eventId,eventId)
+          const rows = database().prepare('SELECT reference,player_name,age_group,age_at_cutoff,date_of_birth,guardian_phone,fide_id,aicf_id,sex,club,address,status,created_at FROM registrations WHERE (? IS NULL OR tournament_id=?) ORDER BY created_at DESC LIMIT 5000').all(eventId,eventId)
           const escape = value => `"${String(value ?? '').replace(/"/g, '""')}"`
-          const csv = ['Entry reference,Player,Age group,Age at cutoff,DOB,Mobile,FIDE ID,AICF ID,Sex,Address,Status,Registered at', ...rows.map(row => [row.reference,row.player_name,row.age_group,row.age_at_cutoff,row.date_of_birth,row.guardian_phone,row.fide_id,row.aicf_id,row.sex,row.address,row.status,row.created_at].map(escape).join(','))].join('\r\n')
+          const csv = ['Entry reference,Player,Age group,Age at cutoff,DOB,Mobile,FIDE ID,AICF ID,Sex,School or Club,Address,Status,Registered at', ...rows.map(row => [row.reference,row.player_name,row.age_group,row.age_at_cutoff,row.date_of_birth,row.guardian_phone,row.fide_id,row.aicf_id,row.sex,row.club,row.address,row.status,row.created_at].map(escape).join(','))].join('\r\n')
           res.statusCode = 200; res.setHeader('content-type','text/csv; charset=utf-8'); res.setHeader('content-disposition','attachment; filename="organiser-registrations.csv"'); res.setHeader('cache-control','private, no-store'); res.end(csv); return
         }
         if (method === 'GET' && url.pathname === '/api/organiser/audit') {
