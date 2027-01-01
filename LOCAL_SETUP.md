@@ -36,7 +36,7 @@ Open `http://127.0.0.1:8445`. The server binds to `127.0.0.1` by default. Set `M
 - Uploaded brochures, payment QR images and private proof screenshots: `.local/uploads/`
 - Set `MATHURA_DB_PATH` to choose another local SQLite file.
 - Set `MATHURA_UPLOAD_DIR` to choose another private upload directory.
-- Set `ORGANISER_PASSWORD` in the server environment. It is not bundled into frontend assets. The organiser session cookie is HTTP-only and expires after eight hours.
+- Set `ORGANISER_PASSWORD` in the server environment to a unique password of at least 24 characters. It is not bundled into frontend assets. The organiser session cookie is HTTP-only and expires after eight hours; sign-in is throttled after repeated failures.
 - Migrations under `server/migrations/` run once and do not overwrite existing event records. Starter data comes from `src/events.json` only for a slug that has not already been created.
 
 Create a consistent local backup with the app stopped or running:
@@ -59,17 +59,21 @@ Only import tournament data the organiser may republish. Chess-Results permits t
 npm run typecheck
 npm test
 npm run build
+$env:PUBLIC_SITE_URL = 'https://mathurachessacademy.onrender.com'
 npm run build:public
+Remove-Item Env:PUBLIC_SITE_URL
 npm audit
 ```
+
+`npm run build` and local preview builds are noindex by default. `build:public` emits the public sitemap and robots file only when `PUBLIC_SITE_URL` is an HTTPS origin. The generated page enables indexing only when opened on that exact origin, so a local Vite preview remains noindex.
 
 Tests create temporary databases and synthetic tournament data. They do not submit external forms, send messages, or make payments. Node may print an experimental warning for `node:sqlite`.
 
 ## Owner details still needed for the current January event
 
-The seeded `january-practice` record retains its existing slug, ₹100 player fee, date, categories and enquiry registration mode. Add verified venue/directions, category age boundaries, eligibility cutoff, registration deadline, confirmed rules/prizes/time control, authorised registration method and organiser contact details when known. Its existing registration mode is not changed automatically. The ₹2,500 monthly coaching tuition remains separate.
+The seeded `january-practice` record retains its existing slug, ₹100 player fee, 3 January 2027 date and age categories. The linked Chess-Results data reports 15+5, while the saved event has 10+0; confirm the official time control in the organiser panel before saving. Also confirm the full venue and directions, category age boundaries, eligibility cutoff, registration deadline, rules and prizes, registration cap, and organiser contact details. Source differences are surfaced for review and do not silently overwrite the event. The ₹2,500 monthly coaching tuition remains separate.
 
-Live access to the external provider sites was not validated during implementation. The importer has URL safety checks, documented provider adapters, synthetic HTML/CSV/XLSX parsing tests, and an offline spreadsheet flow; organisers should validate a permitted own-event source from the panel before relying on automatic refresh.
+Live access to external provider sites is not part of the automated local test suite. The importer has URL safety checks, provider adapters, synthetic HTML/CSV/XLSX parsing tests, and an offline spreadsheet flow; organisers should validate a permitted own-event source from the panel before relying on automatic refresh.
 
 ## Render Free with Supabase
 
@@ -84,7 +88,8 @@ Render Web Service settings:
 - Set `SUPABASE_URL` to the Supabase Project URL.
 - Set `SUPABASE_SERVICE_ROLE_KEY` to the server-only service role/secret key.
 - Set `SUPABASE_STORAGE_BUCKET=mathura-uploads`.
-- Set `ORGANISER_PASSWORD` to a strong organiser-only password.
+- Set `ORGANISER_PASSWORD` to a unique organiser-only password of at least 24 characters.
+- Set `PUBLIC_SITE_URL=https://mathurachessacademy.onrender.com` and use `npm ci && npm run build:public` as the Render build command to emit the public sitemap and robots policy. Keep local and preview builds on `npm run build` so they remain noindex.
 - Set Render health check path to `/api/health`; a healthy Postgres deployment returns `database: postgres`.
 
 Create a **private** Supabase Storage bucket named `mathura-uploads`. Uploaded brochures, payment QR images and private payment proofs are stored there; proof downloads remain behind the organiser session. The bucket must stay private because the server uses the secret key to proxy files.

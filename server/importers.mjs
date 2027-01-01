@@ -127,7 +127,10 @@ export function extractChessResults(html, sourceUrl, groupName) {
   if (format) found.format = format
   const timeControl = documentText.match(/\b\d{1,3}\s*\+\s*\d{1,3}(?:\s*\+\s*\d{1,3})?\b/)?.[0]
   if (timeControl) found.timeControl = timeControl.replace(/\s/g, '')
-  const rounds = documentText.match(/\b(\d{1,2})\s+rounds?\b/i)?.[1]
+  // Chess-Results sometimes renders this as "Number of rounds5" with no
+  // whitespace or colon between the label and value.
+  const rounds = documentText.match(/\b(?:number\s+of\s+)?rounds?\s*[:#-]?\s*(\d{1,2})\b/i)?.[1]
+    || documentText.match(/\b(\d{1,2})\s+rounds?\b/i)?.[1]
   if (rounds) found.rounds = Number(rounds)
 
   const tables = root.querySelectorAll('table')
@@ -143,6 +146,8 @@ export function extractChessResults(html, sourceUrl, groupName) {
     const fideColumn = mapColumn(headers, ['fideid', 'fide id', 'fide no', 'fide number'])
     const ratingColumn = mapColumn(headers, ['rtg', 'rating', 'elo'])
     const titleColumn = mapColumn(headers, ['title'])
+    const sexColumn = mapColumn(headers, ['sex', 'gender'])
+    const ageTypeColumn = mapColumn(headers, ['typ', 'age type', 'age group', 'category'])
     const clubColumn = mapColumn(headers, ['club', 'federation', 'fed'])
     const rankColumn = mapColumn(headers, ['rank', 'r'])
     const pointColumn = mapColumn(headers, ['points', 'pts', 'point'])
@@ -166,20 +171,32 @@ export function extractChessResults(html, sourceUrl, groupName) {
     standingsAvailable ||= rankColumn >= 0 || pointColumn >= 0
     for (const row of rows.slice(headerIndex + 1)) {
       const name = row[nameColumn]?.trim()
-      if (!name || normalizeHeading(name) === 'name') continue
+      const normalizedName = normalizeHeading(name)
+      const normalizedFide = fideColumn >= 0 ? normalizeHeading(row[fideColumn]) : ''
+      // Reject repeated header rows and footer/separator rows structurally.
+      // Names and identifiers are both checked because some exports repeat
+      // only the FIDE ID heading in the first cell of a continued table.
+      if (!name || /^(name|player|player name|fide id|fideid|rank|total|average rating|number of rounds)$/.test(normalizedName)) continue
+      if (normalizedFide === 'fide id' || normalizedFide === 'fideid') continue
+      if (!/[\p{L}\p{N}]/u.test(name) || /^[\s._|–—-]+$/.test(name)) continue
+      if (row.length <= nameColumn || row.length < 2) continue
       const fideId = fideColumn >= 0 ? String(row[fideColumn] || '').replace(/\D/g, '') : ''
       const rating = ratingColumn >= 0 ? numeric(row[ratingColumn]) : null
+      const sexValue = sexColumn >= 0 ? normalizeHeading(row[sexColumn]) : ''
+      const sex = ['f', 'female'].includes(sexValue) ? 'female' : ['m', 'male'].includes(sexValue) ? 'male' : ''
       const rank = rankColumn >= 0 ? numeric(row[rankColumn]) : null
       const points = pointColumn >= 0 ? numeric(row[pointColumn]) : null
       const externalKey = fideId ? `fide:${fideId}` : `name:${normalizeHeading(name)}`
-      roster.push({ externalKey, name, fideId, rating, ratingKind: ratingColumn >= 0 ? ratingKindFor(headers[ratingColumn]) : 'unknown', title: titleColumn >= 0 ? row[titleColumn] || '' : '', club: clubColumn >= 0 ? row[clubColumn] || '' : '', rank, points, tieBreaks: tieBreakColumns.map(column => ({ name: column.heading, value: row[column.index] || '' })), category: groupName, raw: row })
+      const ageType = ageTypeColumn >= 0 ? String(row[ageTypeColumn] || '').trim() : ''
+      roster.push({ externalKey, name, fideId, rating, ratingKind: ratingColumn >= 0 ? ratingKindFor(headers[ratingColumn]) : 'unknown', title: titleColumn >= 0 ? row[titleColumn] || '' : '', sex, club: clubColumn >= 0 ? row[clubColumn] || '' : '', rank, points, tieBreaks: tieBreakColumns.map(column => ({ name: column.heading, value: row[column.index] || '' })), category: ageType || '', groupName, raw: row })
     }
   }
   if (roster.length > MAX_IMPORT_ROWS || pairings.length > MAX_IMPORT_ROWS) throw new Error('The tournament contains more than 5,000 rows. Narrow the import or use an official export.')
   for (const key of ['name', 'format', 'timeControl', 'rounds']) if (!found[key]) missing.push(key)
   if (!roster.length) missing.push('starting list or results table')
   const pdf = root.querySelectorAll('a[href]').map(anchor => anchor.getAttribute('href') || '').find(href => /\.pdf(?:\?|$)/i.test(href))
-  return { provider: 'chess-results', providerId: parseTournamentUrl(sourceUrl).providerId, sourceUrl, groupName, found, missing, conflicts: [], roster, pairings, standingsAvailable, brochureSuggestion: pdf ? new URL(pdf, sourceUrl).href : '' }
+  const uniqueRoster = [...new Map(roster.map(player => [player.externalKey, player])).values()]
+  return { provider: 'chess-results', providerId: parseTournamentUrl(sourceUrl).providerId, sourceUrl, groupName, found, missing, conflicts: [], roster: uniqueRoster, pairings, standingsAvailable, brochureSuggestion: pdf ? new URL(pdf, sourceUrl).href : '' }
 }
 
 async function fetchChessResults(parsed, groupName) {

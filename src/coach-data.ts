@@ -48,7 +48,7 @@ const shivaResults: CoachResult[] = [
   { id: 'neuro-kids-2026', year: 2026, date: 'Aug 2026', competition: 'Neuro Kids Mind Masters Open Rapid, Bareilly', category: 'Open Rapid', outcome: '5th · unbeaten', score: '6/7', evidence: [{ label: 'Crosstable', url: 'https://s3.chess-results.com/tnr1458258.aspx?SNode=S0&art=5&fed=IND&lan=4&turdet=NO' }] },
   { id: 'poonam-team-2026', year: 2026, date: 'Sep 2026', competition: '1st Poonam Arora Memorial Team Championship, Agra', category: 'Team result · Chess Tapasya', outcome: 'Team champion', evidence: [{ label: 'Amar Ujala report', url: 'https://www.amarujala.com/uttar-pradesh/agra/the-chess-tapasya-team-emerged-victorious-in-chess-agra-news-c-365-1-sagr1044-109992-2026-09-23' }] },
   { id: 'poonam-blitz-2026', year: 2026, date: 'Sep 2026', competition: 'Late Poonam Arora Memorial Blitz', category: 'Individual Blitz', outcome: 'Runner-up · unbeaten', score: '4½/5', evidence: [{ label: 'Crosstable', url: 'https://s1.chess-results.com/tnr1501418.aspx?SNode=S0&art=5&lan=1&turdet=YES' }] },
-  { id: 'eight-pawn-2026', year: 2026, date: '22 Nov 2026', competition: '1st Eight Pawn Rapid, Mathura', category: 'Rapid', outcome: '6th', score: '5/6', evidence: [{ label: 'Crosstable', url: 'https://s3.chess-results.com/test/tnr1543648.aspx?art=5&lan=15' }] },
+  { id: 'eight-pawn-2026', year: 2026, date: '22 Nov 2026', competition: '1st Eight Pawn Rapid, Mathura', category: 'Rapid', outcome: '6th', score: '5/6', evidence: [{ label: 'Crosstable', url: 'https://s1.chess-results.com/tnr1543648.aspx?lan=1&art=5&SNode=S0' }] },
   { id: 'dhaniram-2026', year: 2026, date: 'Reported 4 Dec 2026', competition: 'Dhaniram Memorial Open, Ujhani', category: 'Open section', outcome: 'Winner', evidence: [{ label: 'BDN India report', url: 'https://www.bdnindia.com/?p=700076' }] },
   { id: 'shivani-2026', year: 2026, date: '19–20 Dec 2026', competition: '50th Shivani All India Below 1800, Lucknow', category: 'Best Uttar Pradesh Player · 10th overall', outcome: '7 points', score: '₹11,111 and a trophy', evidence: [{ label: 'Prize list', url: 'https://chess-results.com/UploadData.aspx?SNode=S1&Uid=4&lan=28&tnr=1556033#page=4' }, { label: 'Times of India', url: 'https://timesofindia.indiatimes.com/city/lucknow/maharashtras-yash-wins-shivani-open-chess-tourney/articleshow/136903980.cms' }] },
 ]
@@ -104,8 +104,6 @@ const medhaFeatured: CoachResult = {
   note: 'Field of over 300 · ₹1,00,111, trophy and medal',
   evidence: [
     { label: 'Tournament', url: 'https://s3.chess-results.com/tnr1307504.aspx?SNode=S0&lan=2' },
-    { label: 'GL Bajaj announcement', url: 'https://in.linkedin.com/in/shiva-gautam-00a031289' },
-    { label: 'Local report', url: 'https://www.neowebnews.com/page/30/?%2F%3Faction=repository_opensearch&count=20&index_id=187&order=17&pn=1' },
   ], featured: true,
 }
 coachProfiles[0].highlights.push(medhaFeatured)

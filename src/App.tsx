@@ -6,6 +6,7 @@ import Organiser from './Organiser'
 import { RegistrationStatus, TournamentIndex, TournamentRoute } from './TournamentPages'
 import { coachProfiles } from './coach-data'
 import { CoachOverview, CoachProfile } from './CoachPages'
+import { CopyControl } from './CopyControl'
 
 const wrap = 'mx-auto w-full max-w-[calc(1280px+11vw)] px-5 md:px-[5.5vw]'
 const title = 'font-display text-page font-bold tracking-[-.046em] text-balance'
@@ -59,31 +60,10 @@ function Photo({ file, alt, width, height, className, eager = false }: { file: s
     : <img src={optimizedPhotos[file] ?? `/academy/${file}`} alt={alt} width={width} height={height} loading={eager ? 'eager' : 'lazy'} fetchPriority={eager ? 'high' : undefined} decoding="async" onError={() => setFailed(true)} className={className} />
 }
 
-function CopyControl({ value, label, kind }: { value: string; label: string; kind: string }) {
-  const [status, setStatus] = useState<'idle' | 'copied' | 'manual'>('idle')
-  const fallback = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => {
-    if (status === 'manual') {
-      fallback.current?.focus()
-      fallback.current?.select()
-    }
-  }, [status])
-  return <>
-    <button type="button" className={`${link} underline`} onClick={async () => {
-      try { await navigator.clipboard.writeText(value); setStatus('copied') }
-      catch { setStatus('manual') }
-    }}>{label}</button>
-    <span role="status" className={status === 'idle' ? 'sr-only' : 'block w-full text-sm'}>
-      {status === 'copied' ? `${kind} copied.` : status === 'manual' ? 'Copy isn’t available here. Select and copy the text below.' : ''}
-    </span>
-    {status === 'manual' && <textarea ref={fallback} aria-label={`${kind} to copy`} readOnly value={value} rows={3} className="w-full rounded-[4px] border border-rule bg-paper p-3 text-base text-ink" />}
-  </>
-}
-
 type Context = { intent?: 'visit'; level?: Level }
 type Entry = Context & { key: string; path: string; hash: string }
 const legacy: Record<string, string> = { '#classes': '/classes', '#coaches': '/coaches', '#visit': '/visit' }
-const pageTitle: Record<string, string> = { '/': 'Chess coaching in Mathura', '/about': 'About the academy', '/classes': 'Classes & fees', '/coaches': 'Your coaches', '/practice': 'Two rooks. One move.', '/tournaments': 'Tournaments', '/visit': 'Visit us in Mathura', '/admissions': 'Ask about admission', '/faq': 'Parent FAQs' }
+const pageTitle: Record<string, string> = { '/': 'Chess coaching in Mathura', '/about': 'About the academy', '/classes': 'Classes & fees', '/coaches': 'Your coaches', '/practice': 'Two rooks. One move.', '/tournaments': 'Tournaments', '/visit': 'Visit us in Mathura', '/admissions': 'Ask about admission', '/faq': 'Parent FAQs', '/organiser': 'Organiser sign-in' }
 let entryCounter = 0
 const entryKey = () => `${Date.now()}-${entryCounter++}`
 function readEntry(): Entry {
@@ -168,9 +148,9 @@ function CoachesSummary({ headingId = 'home-coaches' }: { headingId?: string }) 
       <a href="/coaches" className={`${link} mt-3`}>Visit the Coaches page <Icon name="arrow" size={17} /></a>
     </div>
     <div className="grid gap-4 sm:grid-cols-2 sm:gap-6">
-      {coachProfiles.map(coach => <a key={coach.slug} href={`/coaches/${coach.slug}`} aria-label={`View ${coach.name}’s achievements`} className="group flex min-h-24 min-w-0 items-center gap-4 border-t border-rule py-3 no-underline transition-colors duration-200 hover:bg-surface/70 focus-visible:bg-surface/70 sm:px-2">
+      {coachProfiles.map(coach => <a key={coach.slug} href={`/coaches/${coach.slug}`} aria-label={`View ${coach.name}’s achievements`} className="group flex min-h-24 min-w-0 flex-wrap items-center gap-x-4 gap-y-2 border-t border-rule py-3 no-underline transition-colors duration-200 hover:bg-surface/70 focus-visible:bg-surface/70 sm:px-2">
         <span className="coach-portrait-frame aspect-[.86] w-[68px] shrink-0 overflow-hidden sm:w-[76px]"><img src={coach.photo} alt="" width={coach.width} height={coach.height} loading="eager" decoding="async" className="h-full w-full object-cover object-top" /></span>
-        <span className="min-w-0"><span className="block font-display text-xl font-bold tracking-tight">{coach.name}</span><span className="mt-0.5 block text-note text-muted">{coach.role}</span><span className="mt-1 block text-sm font-bold text-terracotta">View achievements →</span></span>
+        <span className="min-w-0 flex-1"><span className="block font-display text-xl font-bold tracking-tight">{coach.name}</span><span className="mt-0.5 block text-note text-muted">{coach.role}</span><span className="mt-1 block text-sm leading-snug text-muted">{coach.shortBio}</span><span className="mt-1 block text-sm font-bold text-terracotta">View achievements →</span></span>
       </a>)}
     </div>
   </section>
@@ -667,7 +647,7 @@ export default function App() {
   const entries = useRef(new Map<string, Entry>())
   const positions = useRef(new Map<string, number>())
   const restoring = useRef(false)
-  const first = useRef(true)
+  const focusedRouteKey = useRef(route.key)
   const event = eventList.find(item => route.path === eventPath(item))
   const coach = route.path.startsWith('/coaches/') ? coachProfiles.find(item => route.path === `/coaches/${item.slug}`) : undefined
   const detail = route.path.startsWith('/tournaments/')
@@ -683,7 +663,9 @@ export default function App() {
       if (active && Array.isArray(result?.events)) setEventList(result.events)
     }).catch(() => {})
     void refreshEvents()
-    const timer = window.setInterval(refreshEvents, 10000)
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void refreshEvents()
+    }, 60000)
     return () => { active = false; clearInterval(timer) }
   }, [])
   const onRegister: Register = (selected, trigger) => {
@@ -737,11 +719,29 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    document.title = `${event?.name ?? (coach ? `${coach.name} · Achievements` : undefined) ?? pageTitle[route.path] ?? (detail ? 'Event unavailable' : 'Page not found')} | ${academy}`
+    const title = `${event?.name ?? (coach ? `${coach.name} · Achievements` : undefined) ?? pageTitle[route.path] ?? (detail ? 'Event unavailable' : route.path.startsWith('/registration-status/') ? 'Private entry status' : 'Page not found')} | ${academy}`
+    document.title = title
+    const privateRoute = route.path === '/organiser' || route.path.startsWith('/registration-status/') || (detail && !event)
+    const robots = document.querySelector<HTMLMetaElement>('meta[name="robots"]')
+    const publicOrigin = import.meta.env.VITE_PUBLIC_SITE_URL?.replace(/\/$/, '')
+    const isPublicOrigin = Boolean(publicOrigin && location.origin === publicOrigin)
+    if (robots) robots.content = privateRoute || !isPublicOrigin ? 'noindex, nofollow' : 'index, follow'
+    const description = route.path === '/' ? 'In-person chess classes in Mathura for ages 4–19, from first moves to tournament play.'
+      : route.path === '/tournaments' ? 'See upcoming chess tournaments in Mathura, event details, player lists and registration information.'
+      : detail && event ? `${event.name} in Mathura. Check the schedule, categories, player list and registration details.`
+      : route.path === '/classes' ? 'In-person chess classes in Mathura for children and young players, with small groups and tournament preparation.'
+      : route.path === '/coaches' || coach ? 'Meet Mathura Chess Academy coaches and explore their chess credentials and tournament results.'
+      : pageTitle[route.path] ? `${pageTitle[route.path]} at Mathura Chess Academy.` : ''
+    const descriptionTag = document.querySelector<HTMLMetaElement>('meta[name="description"]')
+    if (descriptionTag && description) descriptionTag.content = description
+    const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]')
+    if (canonical && isPublicOrigin && !privateRoute) canonical.href = `${publicOrigin}${route.path}`
+    else if (canonical) canonical.removeAttribute('href')
   }, [event?.name, coach?.name, route.path, detail])
 
   useLayoutEffect(() => {
-    if (first.current) { first.current = false; return }
+    if (focusedRouteKey.current === route.key) return
+    focusedRouteKey.current = route.key
     main.current?.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true })
     window.scrollTo(0, restoring.current ? positions.current.get(route.key) ?? 0 : 0)
   }, [route])

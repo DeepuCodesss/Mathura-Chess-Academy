@@ -7,14 +7,27 @@ import { tournamentApi } from './server/tournament-api.mjs'
 
 import siteConfiguration from './.figma/make/site.json'
 
+function safePublicSiteUrl(value: string | undefined): string | undefined {
+  if (!value) return undefined
+  try {
+    const url = new URL(value)
+    if (url.protocol !== 'https:' || url.pathname !== '/' || url.search || url.hash) return undefined
+    return url.origin
+  } catch {
+    return undefined
+  }
+}
 
 // Vite config — https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
   // .figma/make/deploy-preview passes `--mode development` for cached-preview builds.
   const emitSourcemaps = mode === 'development'
+  const publicSiteUrl = safePublicSiteUrl(process.env.PUBLIC_SITE_URL)
+  const publicBuild = mode === 'public' && Boolean(publicSiteUrl)
 
   return {
     base: process.env.FIGMA_PUBLIC_URL ? `${process.env.FIGMA_PUBLIC_URL}/` : '/',
+    define: { 'import.meta.env.VITE_PUBLIC_SITE_URL': JSON.stringify(publicSiteUrl || '') },
     build: {
       sourcemap: emitSourcemaps ? 'inline' : false,
       minify: !emitSourcemaps,
@@ -23,7 +36,7 @@ export default defineConfig(({ mode }) => {
       tournamentApiPlugin(),
 react(),
       tailwindcss(),
-      figmaSiteConfiguration(siteConfiguration),
+      figmaSiteConfiguration({ ...siteConfiguration, publicSiteUrl, robots: { index: publicBuild } }),
       figmaPublicDirSync(),
       figmaErrorOverlayReplay(),
       figmaMissedUpdateReload(),
@@ -73,6 +86,7 @@ function tournamentApiPlugin(): Plugin {
 type FigmaSiteConfiguration = {
   title?: string
   description?: string
+  publicSiteUrl?: string
   language?: string
   robots?: {
     index?: boolean
@@ -121,7 +135,10 @@ function figmaSiteConfiguration(config: FigmaSiteConfiguration): Plugin {
   const headEnd = config.customScripts?.headEnd ?? ''
   const bodyStart = config.customScripts?.bodyStart ?? ''
   const bodyEnd = config.customScripts?.bodyEnd ?? ''
-  const robotsTxt = config.robots?.index === false ? 'User-agent: *\nDisallow: /\n' : ''
+  const indexedBuild = config.robots?.index === true && Boolean(config.publicSiteUrl)
+  const robotsTxt = indexedBuild
+    ? `User-agent: *\nAllow: /\nDisallow: /organiser\nDisallow: /registration-status/\nSitemap: ${config.publicSiteUrl}/sitemap.xml\n`
+    : 'User-agent: *\nDisallow: /\n'
 
   return {
     name: 'figma-site-configuration',
@@ -134,13 +151,16 @@ function figmaSiteConfiguration(config: FigmaSiteConfiguration): Plugin {
       })
     },
     generateBundle() {
-      if (!robotsTxt) return
-
       this.emitFile({
         type: 'asset',
         fileName: 'robots.txt',
         source: robotsTxt,
       })
+      if (indexedBuild && config.publicSiteUrl) {
+        const routes = ['', 'about', 'classes', 'coaches', 'coaches/shiva-gautam', 'coaches/arjun-arora', 'practice', 'tournaments', 'visit', 'admissions', 'faq']
+        const entries = routes.map(route => `<url><loc>${config.publicSiteUrl}${route ? `/${route}` : '/'}</loc></url>`).join('')
+        this.emitFile({ type: 'asset', fileName: 'sitemap.xml', source: `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${entries}</urlset>` })
+      }
     },
     transformIndexHtml: {
       order: 'pre',
@@ -157,8 +177,10 @@ function figmaSiteConfiguration(config: FigmaSiteConfiguration): Plugin {
         if (description) {
           tags.push({ tag: 'meta', attrs: { name: 'description', content: description }, injectTo: 'head' })
         }
-        if (config.robots?.index === false) {
-          tags.push({ tag: 'meta', attrs: { name: 'robots', content: 'noindex, nofollow' }, injectTo: 'head' })
+        tags.push({ tag: 'meta', attrs: { name: 'robots', content: 'noindex, nofollow' }, injectTo: 'head' })
+        if (config.publicSiteUrl) {
+          tags.push({ tag: 'link', attrs: { rel: 'canonical', href: config.publicSiteUrl }, injectTo: 'head' })
+          tags.push({ tag: 'script', children: `(function(){var u=${JSON.stringify(config.publicSiteUrl)};var live=location.origin===u;var r=document.querySelector('meta[name="robots"]');if(r)r.content=live?'index, follow':'noindex, nofollow';var c=document.querySelector('link[rel="canonical"]');if(c){if(live)c.href=u+location.pathname;else c.removeAttribute('href')}})()`, injectTo: 'head' })
         }
         if (favicon) {
           tags.push({ tag: 'link', attrs: { rel: 'icon', href: favicon }, injectTo: 'head' })

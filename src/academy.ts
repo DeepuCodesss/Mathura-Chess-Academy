@@ -51,6 +51,7 @@ export type Tournament = {
   registrationMode?: 'native' | 'external' | 'enquiry' | 'closed'
   registrationOpen?: boolean
   confirmedCount?: number
+  listedCount?: number
   spotsRemaining?: number | null
   phase?: 'upcoming' | 'ongoing' | 'past' | 'cancelled'
   eligibilityCutoff?: string

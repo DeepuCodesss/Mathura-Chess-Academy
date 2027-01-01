@@ -18,6 +18,30 @@ const json = (res, status, body) => {
   res.end(JSON.stringify(body))
 }
 
+// Older local databases can have a migration number recorded even when a
+// previously edited migration did not add every column. Bring only missing
+// fields forward; never rebuild tables or touch player/event records.
+function ensureCurrentColumns(db) {
+  const expected = [
+    ['registrations', 'identity_key', "TEXT NOT NULL DEFAULT ''"],
+    ['registrations', 'club', "TEXT NOT NULL DEFAULT ''"],
+    ['registrations', 'public_show_fide', 'INTEGER NOT NULL DEFAULT 0'],
+    ['registrations', 'public_show_club', 'INTEGER NOT NULL DEFAULT 0'],
+    ['payments', 'exception_code', "TEXT NOT NULL DEFAULT ''"],
+    ['import_sources', 'found_json', "TEXT NOT NULL DEFAULT '{}'"],
+    ['import_sources', 'missing_json', "TEXT NOT NULL DEFAULT '[]'"],
+    ['imported_players', 'overrides_json', "TEXT NOT NULL DEFAULT '{}'"],
+    ['imported_players', 'public_show_fide', 'INTEGER NOT NULL DEFAULT 0'],
+    ['imported_players', 'public_show_club', 'INTEGER NOT NULL DEFAULT 0'],
+  ]
+  for (const [table, column, definition] of expected) {
+    const exists = db.isRemote
+      ? Boolean(db.prepare("SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ? AND column_name = ?").get(table, column))
+      : db.prepare(`PRAGMA table_info(${table})`).all().some(field => field.name === column)
+    if (!exists) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
+  }
+}
+
 function openDatabase(root) {
   if (process.env.DATABASE_URL) {
     const db = createPostgresDatabase(root)
@@ -37,6 +61,7 @@ function openDatabase(root) {
         throw error
       }
     }
+    ensureCurrentColumns(db)
     const seedEvents = JSON.parse(readFileSync(path.join(root, 'src/events.json'), 'utf8'))
     const insert = db.prepare(`INSERT OR IGNORE INTO tournaments(slug,name,occasion,starts,venue,directions_url,registration_deadline,categories_json,fee,status,registration_url,contact,brochure_url,banner_url,results_a_url,results_b_url,registration_mode,eligibility_cutoff,created_at,updated_at)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
@@ -65,6 +90,7 @@ function openDatabase(root) {
       throw error
     }
   }
+  ensureCurrentColumns(db)
   const seedEvents = JSON.parse(readFileSync(path.join(root, 'src/events.json'), 'utf8'))
   const insert = db.prepare(`INSERT OR IGNORE INTO tournaments(slug,name,occasion,starts,venue,directions_url,registration_deadline,categories_json,fee,status,registration_url,contact,brochure_url,banner_url,results_a_url,results_b_url,registration_mode,eligibility_cutoff,created_at,updated_at)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
@@ -154,10 +180,10 @@ function eventPhase(event, now = Date.now()) {
   return 'ongoing'
 }
 
-function publicEvent(db, row) {
+function publicEvent(db, row, publicRoster = null) {
   const event = fromRow(row)
   const confirmedLocal = db.prepare("SELECT COUNT(*) AS count FROM registrations WHERE tournament_id = ? AND status = 'confirmed'").get(row.id).count
-  const confirmedImported = db.prepare("SELECT COUNT(*) AS count FROM imported_players WHERE source_id IN (SELECT id FROM import_sources WHERE tournament_id = ?) AND status = 'confirmed' AND linked_registration_id IS NULL").get(row.id).count
+  const listedCount = (publicRoster || publicPlayers(db, row.id)).length
   const registrationOpen = registrationIsOpen(event)
   const phase = eventPhase(event)
   const payment = registrationOpen && event.registrationMode === 'native' && event.fee > 0 ? {
@@ -173,7 +199,7 @@ function publicEvent(db, row) {
     registrationUrl: event.registrationMode === 'external' && registrationOpen ? event.registrationUrl : undefined,
     resultsAUrl: event.resultsAUrl, resultsBUrl: event.resultsBUrl,
     details: event.details, results: event.results, eligibilityCutoff: event.eligibilityCutoff, capacity: event.capacity,
-    phase, confirmedCount: confirmedLocal + confirmedImported, spotsRemaining: event.capacity == null ? null : Math.max(0, event.capacity - activeCount(db, row.id)), registrationOpen, payment,
+    phase, confirmedCount: confirmedLocal, listedCount, spotsRemaining: event.capacity == null ? null : Math.max(0, event.capacity - activeCount(db, row.id)), registrationOpen, payment,
   }
 }
 
@@ -270,7 +296,14 @@ function audit(db, actor, action, subjectType, subjectId, reason = '', before = 
 const isoNow = () => new Date().toISOString()
 const publicName = value => String(value || '').trim().slice(0, 80)
 function entryReference() { return `MCA-${new Date().getFullYear()}-${randomBytes(4).toString('hex').toUpperCase()}` }
-function phoneIsValid(value) { return /^(?:\+91)?[6-9]\d{9}$/.test(String(value || '').replace(/[\s()-]/g, '')) }
+function normalizeIndianPhone(value) {
+  const digits = String(value || '').replace(/\D/g, '')
+  if (/^[6-9]\d{9}$/.test(digits)) return `+91${digits}`
+  if (/^0[6-9]\d{9}$/.test(digits)) return `+91${digits.slice(1)}`
+  if (/^91[6-9]\d{9}$/.test(digits)) return `+${digits}`
+  return ''
+}
+function phoneIsValid(value) { return Boolean(normalizeIndianPhone(value)) }
 function registrationIdentity(name, age, ageGroup) {
   return `${String(name).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()}|${age}|${String(ageGroup).normalize('NFKC').toLowerCase().trim()}`
 }
@@ -282,15 +315,15 @@ function activeCount(db, tournamentId, now = Date.now()) {
   return registrations + imported
 }
 function publicPlayers(db, tournamentId) {
-  const registrations = db.prepare("SELECT player_name,public_opt_in,public_name,title,standard_rating,rapid_rating,blitz_rating,rating_source,rating_as_of,age_group,public_show_fide,public_show_aicf,public_show_sex,public_show_club,fide_id,aicf_id,sex,club FROM registrations WHERE tournament_id=? AND status='confirmed' ORDER BY player_name COLLATE NOCASE LIMIT 1000").all(tournamentId)
-  const imported = db.prepare("SELECT ip.name,ip.title,ip.rating,ip.rating_kind,ip.club,ip.fide_id,ip.category,ip.rank,ip.points,ip.tie_breaks_json,ip.public_show_fide,ip.public_show_club,ip.overrides_json FROM imported_players ip JOIN import_sources s ON s.id=ip.source_id WHERE s.tournament_id=? AND ip.status='confirmed' AND ip.linked_registration_id IS NULL ORDER BY ip.name COLLATE NOCASE LIMIT 1000").all(tournamentId)
+  const registrations = db.prepare("SELECT player_name,public_name,title,standard_rating,rapid_rating,blitz_rating,rating_source,rating_as_of,age_group,public_show_fide,public_show_aicf,public_show_sex,public_show_club,fide_id,aicf_id,sex,club FROM registrations WHERE tournament_id=? AND status='confirmed' AND public_opt_in=1 ORDER BY player_name COLLATE NOCASE LIMIT 1000").all(tournamentId)
+  const imported = db.prepare("SELECT ip.name,ip.title,ip.rating,ip.rating_kind,ip.club,ip.fide_id,ip.category,ip.rank,ip.points,ip.tie_breaks_json,ip.public_show_fide,ip.public_show_club,ip.sex,ip.public_show_sex,ip.overrides_json,s.group_name FROM imported_players ip JOIN import_sources s ON s.id=ip.source_id WHERE s.tournament_id=? AND ip.status='confirmed' AND ip.linked_registration_id IS NULL ORDER BY s.group_name,ip.name COLLATE NOCASE LIMIT 1000").all(tournamentId)
   return [
     ...registrations.map((row, index) => ({
-      id: `local-${index + 1}`, name: row.public_opt_in ? row.public_name || row.player_name : 'Private participant',
-      private: !row.public_opt_in, group: row.age_group, title: row.public_opt_in ? row.title : '',
-      fideId: row.public_opt_in && row.public_show_fide ? row.fide_id : '', club: row.public_opt_in && row.public_show_club ? row.club : '',
-      aicfId: row.public_opt_in && row.public_show_aicf ? row.aicf_id : '', sex: row.public_opt_in && row.public_show_sex ? row.sex : '',
-      ratings: row.public_opt_in ? { standard: row.standard_rating, rapid: row.rapid_rating, blitz: row.blitz_rating, source: row.rating_source, asOf: row.rating_as_of } : null,
+      id: `local-${index + 1}`, name: row.public_name || row.player_name,
+      group: row.age_group, category: row.age_group, title: row.title,
+      fideId: row.public_show_fide ? row.fide_id : '', club: row.public_show_club ? row.club : '',
+      aicfId: row.public_show_aicf ? row.aicf_id : '', sex: row.public_show_sex ? row.sex : '',
+      ratings: { standard: row.standard_rating, rapid: row.rapid_rating, blitz: row.blitz_rating, source: row.rating_source, asOf: row.rating_as_of },
       rank: null, points: null, tieBreaks: [],
     })),
     ...imported.map((row, index) => {
@@ -299,8 +332,8 @@ function publicPlayers(db, tournamentId) {
       const rating = override.rating ?? row.rating
       const ratingKind = override.ratingKind || row.rating_kind
       return {
-        id: `imported-${index + 1}`, name, private: false, group: override.category || row.category, title: override.title || row.title, rating, ratingKind,
-        fideId: row.public_show_fide ? row.fide_id : '', club: row.public_show_club ? override.club || row.club : '', ratings: { standard: ratingKind === 'classical' ? rating : null, rapid: ratingKind === 'rapid' ? rating : null, blitz: ratingKind === 'blitz' ? rating : null, source: ratingKind, asOf: '' },
+        id: `imported-${index + 1}`, name, group: row.group_name, category: override.category || row.category, title: override.title || row.title, rating, ratingKind,
+        fideId: row.public_show_fide ? row.fide_id : '', club: row.public_show_club ? override.club || row.club : '', sex: row.public_show_sex ? row.sex : '', ratings: { standard: ratingKind === 'classical' ? rating : null, rapid: ratingKind === 'rapid' ? rating : null, blitz: ratingKind === 'blitz' ? rating : null, source: ratingKind, asOf: '' },
         rank: override.rank ?? row.rank, points: override.points ?? row.points, tieBreaks: JSON.parse(row.tie_breaks_json || '[]'),
       }
     }),
@@ -427,8 +460,8 @@ function registerNative(db, eventRow, input) {
   const maxAge = ageRule?.maxAge ?? group.maxAge
   if (minAge != null && age < minAge) throw new Error(`This age is below the ${ageGroup} eligibility range.`)
   if (maxAge != null && age > maxAge) throw new Error(`This age is above the ${ageGroup} eligibility range.`)
-  const phone = String(input.phone || '').replace(/[\s()-]/g, '')
-  if (!phoneIsValid(phone)) throw new Error('Enter a valid Indian mobile number.')
+  const phone = normalizeIndianPhone(input.phone)
+  if (!phone) throw new Error('Enter a valid Indian mobile number.')
   const minor = age < 18
   if (minor && input.guardianApproved !== true) throw new Error('A parent or guardian must approve this entry.')
   const fideId = String(input.fideId || '').replace(/\D/g, '')
@@ -546,7 +579,7 @@ function validateImportedRows(rows, groupName) {
     const rank = row.rank == null || row.rank === '' ? null : Number(row.rank)
     const points = row.points == null || row.points === '' ? null : Number(row.points)
     if ((rank != null && (!Number.isInteger(rank) || rank < 1)) || (points != null && (!Number.isFinite(points) || points < 0))) throw new Error(`Imported result on row ${index + 1} is invalid.`)
-    return { externalKey, name, fideId, rating, ratingKind: String(row.ratingKind || 'classical').slice(0, 40), title: String(row.title || '').trim().slice(0, 20), club: String(row.club || '').trim().slice(0, 120), category: String(row.category || groupName).trim().slice(0, 80), rank, points, tieBreaks: Array.isArray(row.tieBreaks) ? row.tieBreaks.slice(0, 12) : [], raw: row.raw ?? {} }
+    return { externalKey, name, fideId, rating, ratingKind: String(row.ratingKind || 'classical').slice(0, 40), title: String(row.title || '').trim().slice(0, 20), sex: ['male','female'].includes(String(row.sex || '').toLowerCase()) ? String(row.sex).toLowerCase() : '', club: String(row.club || '').trim().slice(0, 120), category: String(row.category || '').trim().slice(0, 80), rank, points, tieBreaks: Array.isArray(row.tieBreaks) ? row.tieBreaks.slice(0, 12) : [], raw: row.raw ?? {} }
   })
 }
 
@@ -578,8 +611,8 @@ function persistImport(db, eventId, body, actor) {
     const source = db.prepare('SELECT id FROM import_sources WHERE tournament_id=? AND provider=? AND provider_id=? AND group_name=?').get(eventId,provider,providerId,groupName)
     let imported = 0, changed = 0
     const conflicts = []
-    const upsert = db.prepare(`INSERT INTO imported_players(source_id,external_key,name,fide_id,title,rating,rating_kind,club,category,rank,points,tie_breaks_json,status,public_show_fide,source_updated_at,last_seen_at,payload_json)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'confirmed',1,?,?,?) ON CONFLICT(source_id,external_key) DO UPDATE SET name=excluded.name,fide_id=CASE WHEN excluded.fide_id!='' THEN excluded.fide_id ELSE imported_players.fide_id END,title=CASE WHEN excluded.title!='' THEN excluded.title ELSE imported_players.title END,rating=COALESCE(excluded.rating,imported_players.rating),rating_kind=CASE WHEN excluded.rating IS NOT NULL THEN excluded.rating_kind ELSE imported_players.rating_kind END,club=CASE WHEN excluded.club!='' THEN excluded.club ELSE imported_players.club END,category=CASE WHEN excluded.category!='' THEN excluded.category ELSE imported_players.category END,rank=COALESCE(excluded.rank,imported_players.rank),points=COALESCE(excluded.points,imported_players.points),tie_breaks_json=CASE WHEN excluded.tie_breaks_json!='[]' THEN excluded.tie_breaks_json ELSE imported_players.tie_breaks_json END,status=CASE WHEN imported_players.status='ignored' THEN 'ignored' ELSE 'confirmed' END,public_show_fide=CASE WHEN excluded.fide_id!='' THEN 1 ELSE imported_players.public_show_fide END,source_updated_at=excluded.source_updated_at,last_seen_at=excluded.last_seen_at,payload_json=excluded.payload_json`)
+    const upsert = db.prepare(`INSERT INTO imported_players(source_id,external_key,name,fide_id,title,rating,rating_kind,club,category,rank,points,tie_breaks_json,status,public_show_fide,source_updated_at,last_seen_at,payload_json,sex,public_show_sex)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'review',0,?,?,?,?,0) ON CONFLICT(source_id,external_key) DO UPDATE SET name=excluded.name,fide_id=CASE WHEN excluded.fide_id!='' THEN excluded.fide_id ELSE imported_players.fide_id END,title=CASE WHEN excluded.title!='' THEN excluded.title ELSE imported_players.title END,rating=COALESCE(excluded.rating,imported_players.rating),rating_kind=CASE WHEN excluded.rating IS NOT NULL THEN excluded.rating_kind ELSE imported_players.rating_kind END,club=CASE WHEN excluded.club!='' THEN excluded.club ELSE imported_players.club END,category=CASE WHEN excluded.category!='' THEN excluded.category ELSE imported_players.category END,rank=COALESCE(excluded.rank,imported_players.rank),points=COALESCE(excluded.points,imported_players.points),tie_breaks_json=CASE WHEN excluded.tie_breaks_json!='[]' THEN excluded.tie_breaks_json ELSE imported_players.tie_breaks_json END,sex=CASE WHEN excluded.sex!='' THEN excluded.sex ELSE imported_players.sex END,source_updated_at=excluded.source_updated_at,last_seen_at=excluded.last_seen_at,payload_json=excluded.payload_json`)
     for (const player of players) {
       const previous = db.prepare('SELECT * FROM imported_players WHERE source_id=? AND external_key=?').get(source.id, player.externalKey)
       const match = player.fideId ? db.prepare("SELECT id,reference,player_name FROM registrations WHERE tournament_id=? AND fide_id=? AND status NOT IN ('withdrawn','rejected') LIMIT 2").all(eventId, player.fideId) : []
@@ -590,7 +623,7 @@ function persistImport(db, eventId, body, actor) {
       const payload = JSON.stringify(player)
       if (!previous) imported++
       else if (previous.payload_json !== payload) changed++
-      upsert.run(source.id,player.externalKey,player.name,player.fideId,player.title,player.rating,player.ratingKind,player.club,player.category,player.rank,player.points,JSON.stringify(player.tieBreaks),now,now,payload)
+      upsert.run(source.id,player.externalKey,player.name,player.fideId,player.title,player.rating,player.ratingKind,player.club,player.category,player.rank,player.points,JSON.stringify(player.tieBreaks),now,now,payload,player.sex)
     }
     if (pairings.length || body.pairingsComplete === true) {
       db.prepare('DELETE FROM pairing_results WHERE tournament_id=? AND source_id=?').run(eventId, source.id)
@@ -630,6 +663,7 @@ function persistImport(db, eventId, body, actor) {
 
 export function tournamentApi(root) {
   let db
+  const organiserLoginAttempts = new Map()
   function database() { return db ??= openDatabase(root) }
   const handler = (req, res, next) => {
     const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`)
@@ -681,20 +715,22 @@ export function tournamentApi(root) {
         if (publicEventMatch) {
           const record = getEventBySlug(database(), publicEventMatch[1])
           if (!record || ['draft', 'archived'].includes(record.status)) return json(res, 404, { error: 'Event not found.' })
-          return json(res, 200, { event: publicEvent(database(), record), players: publicPlayers(database(), record.id) })
+          const roster = publicPlayers(database(), record.id)
+          return json(res, 200, { event: publicEvent(database(), record, roster), players: roster })
         }
         const playerListMatch = method === 'GET' && /^\/api\/events\/([a-z0-9-]+)\/players$/.exec(url.pathname)
         if (playerListMatch) {
           const record = getEventBySlug(database(), playerListMatch[1])
           if (!record || ['draft', 'archived'].includes(record.status)) return json(res, 404, { error: 'Event not found.' })
           const query = url.searchParams
-          let players = publicPlayers(database(), record.id)
+          const roster = publicPlayers(database(), record.id)
+          let players = roster
           const group = query.get('group')
           const search = (query.get('search') || '').trim().toLowerCase().slice(0, 80)
           if (group) players = players.filter(player => player.group === group)
           if (search) players = players.filter(player => player.name.toLowerCase().includes(search) || player.title.toLowerCase().includes(search) || player.club.toLowerCase().includes(search))
           if (query.get('sort') === 'rating') players.sort((left, right) => (right.ratings?.standard ?? right.ratings?.rapid ?? right.ratings?.blitz ?? -1) - (left.ratings?.standard ?? left.ratings?.rapid ?? left.ratings?.blitz ?? -1))
-          return json(res, 200, { count: publicPlayers(database(), record.id).length, players: players.slice(0, 500) })
+          return json(res, 200, { count: roster.length, players: players.slice(0, 500) })
         }
         const resultsMatch = method === 'GET' && /^\/api\/events\/([a-z0-9-]+)\/results$/.exec(url.pathname)
         if (resultsMatch) {
@@ -797,14 +833,27 @@ export function tournamentApi(root) {
         }
         if (url.pathname === '/api/organiser/login' && method === 'POST') {
           const password = process.env.ORGANISER_PASSWORD
-          if (!password) return json(res, 503, { error: 'Set ORGANISER_PASSWORD in the local server environment before signing in.' })
+          if (!password || password.length < 24) return json(res, 503, { error: 'Organiser sign-in is unavailable until a unique password of at least 24 characters is configured on the server.' })
+          const clientKey = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'unknown').split(',')[0].trim()
+          const attempt = organiserLoginAttempts.get(clientKey)
+          const nowMs = Date.now()
+          if (attempt && attempt.resetAt > nowMs && attempt.count >= 5) return json(res, 429, { error: 'Too many sign-in attempts. Try again in 15 minutes.' })
           const body = await readBody()
-          if (!secureEqual(body.password || '', password)) return json(res, 401, { error: 'The password was not accepted.' })
+          if (!secureEqual(body.password || '', password)) {
+            const next = !attempt || attempt.resetAt <= nowMs ? { count: 1, resetAt: nowMs + 15 * 60 * 1000 } : { ...attempt, count: attempt.count + 1 }
+            organiserLoginAttempts.set(clientKey, next)
+            return json(res, next.count >= 5 ? 429 : 401, { error: next.count >= 5 ? 'Too many sign-in attempts. Try again in 15 minutes.' : 'The password was not accepted.' })
+          }
+          organiserLoginAttempts.delete(clientKey)
           const session = randomBytes(32).toString('base64url')
           const created = new Date()
           const expires = new Date(created.getTime() + 8 * 60 * 60 * 1000)
+          // A password rotation takes effect immediately for every previously
+          // issued organiser session. The new session is created below.
+          database().prepare('DELETE FROM organiser_sessions').run()
           database().prepare('INSERT INTO organiser_sessions(token_hash, created_at, expires_at) VALUES(?,?,?)').run(createHash('sha256').update(session).digest('hex'), created.toISOString(), expires.toISOString())
-          res.setHeader('set-cookie', `mathura_session=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800`)
+          const secure = req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : ''
+          res.setHeader('set-cookie', `mathura_session=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800${secure}`)
           return json(res, 200, { ok: true })
         }
         if (url.pathname === '/api/organiser/logout' && method === 'POST') {
@@ -812,7 +861,7 @@ export function tournamentApi(root) {
           res.setHeader('set-cookie', 'mathura_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0')
           return json(res, 200, { ok: true })
         }
-        if (method === 'GET' && url.pathname === '/api/organiser/session') return json(res, 200, { authenticated: authorised, configured: Boolean(process.env.ORGANISER_PASSWORD) })
+        if (method === 'GET' && url.pathname === '/api/organiser/session') return json(res, 200, { authenticated: authorised, configured: String(process.env.ORGANISER_PASSWORD || '').length >= 24 })
         if (!url.pathname.startsWith('/api/organiser/')) return json(res, 404, { error: 'API route not found.' })
         if (!requireOrganiser()) return
         if (!sameOrigin()) return json(res, 403, { error: 'Cross-origin requests are not allowed.' })
@@ -891,7 +940,7 @@ export function tournamentApi(root) {
           const numberValue = (key, column) => body[key] === undefined ? current[column] == null ? null : Number(current[column]) : body[key] === '' || body[key] == null ? null : Number(body[key])
           const dateOfBirth = String(body.dateOfBirth ?? current.date_of_birth).trim()
           const tournament = fromRow(getEvent(database(), current.tournament_id))
-          const next = { playerName: String(body.playerName ?? current.player_name).trim().slice(0, 80), dateOfBirth, age: dateOfBirth && body.age === undefined ? ageAtDateOfBirth(dateOfBirth, tournament.eligibilityCutoff || tournament.starts) : Number(body.age ?? current.age_at_cutoff), ageGroup: String(body.ageGroup ?? current.age_group).trim().slice(0, 80), phone: String(body.phone ?? current.guardian_phone).replace(/[\s()-]/g, ''), fideId: String(body.fideId ?? current.fide_id).replace(/\D/g, '').slice(0, 12), aicfId: String(body.aicfId ?? current.aicf_id).trim().slice(0, 60), address: String(body.address ?? current.address).trim().slice(0, 500), sex: ['male','female','prefer not to say'].includes(String(body.sex ?? current.sex).toLowerCase()) ? String(body.sex ?? current.sex).toLowerCase() : '', publicOptIn: body.publicOptIn == null ? Boolean(current.public_opt_in) : body.publicOptIn === true, publicName: String(body.publicName ?? current.public_name).trim().slice(0, 80), standardRating: numberValue('standardRating','standard_rating'), rapidRating: numberValue('rapidRating','rapid_rating'), blitzRating: numberValue('blitzRating','blitz_rating'), ratingSource: String(body.ratingSource ?? current.rating_source).trim().slice(0, 120), ratingAsOf: String(body.ratingAsOf ?? current.rating_as_of).trim().slice(0, 40) }
+          const next = { playerName: String(body.playerName ?? current.player_name).trim().slice(0, 80), dateOfBirth, age: dateOfBirth && body.age === undefined ? ageAtDateOfBirth(dateOfBirth, tournament.eligibilityCutoff || tournament.starts) : Number(body.age ?? current.age_at_cutoff), ageGroup: String(body.ageGroup ?? current.age_group).trim().slice(0, 80), phone: normalizeIndianPhone(body.phone ?? current.guardian_phone), fideId: String(body.fideId ?? current.fide_id).replace(/\D/g, '').slice(0, 12), aicfId: String(body.aicfId ?? current.aicf_id).trim().slice(0, 60), address: String(body.address ?? current.address).trim().slice(0, 500), sex: ['male','female','prefer not to say'].includes(String(body.sex ?? current.sex).toLowerCase()) ? String(body.sex ?? current.sex).toLowerCase() : '', publicOptIn: body.publicOptIn == null ? Boolean(current.public_opt_in) : body.publicOptIn === true, publicName: String(body.publicName ?? current.public_name).trim().slice(0, 80), standardRating: numberValue('standardRating','standard_rating'), rapidRating: numberValue('rapidRating','rapid_rating'), blitzRating: numberValue('blitzRating','blitz_rating'), ratingSource: String(body.ratingSource ?? current.rating_source).trim().slice(0, 120), ratingAsOf: String(body.ratingAsOf ?? current.rating_as_of).trim().slice(0, 40) }
           if (dateOfBirth && !Number.isInteger(ageAtDateOfBirth(dateOfBirth, tournament.eligibilityCutoff || tournament.starts))) return json(res, 400, { error: 'Corrected date of birth is invalid.' })
           if (next.playerName.length < 2 || !Number.isInteger(next.age) || next.age < 0 || next.age > 120 || (next.phone && !phoneIsValid(next.phone))) return json(res, 400, { error: 'Corrected player details are invalid.' })
           if (![next.standardRating,next.rapidRating,next.blitzRating].every(value=>value==null||(Number.isInteger(value)&&value>=0&&value<=4000)) || (next.ratingAsOf && Number.isNaN(Date.parse(next.ratingAsOf)))) return json(res, 400, { error: 'Rating snapshot values, source and date are invalid.' })
@@ -944,7 +993,7 @@ export function tournamentApi(root) {
           const age = Number(body.ageAtCutoff)
           const ageGroup = String(body.ageGroup || '').trim()
           if (playerName.length < 2 || !Number.isInteger(age) || age < 0 || age > 120 || !event.categories.some(category => category.ages.includes(ageGroup))) return json(res, 400, { error: 'Enter a valid name, age and age group.' })
-          const phone = String(body.phone || '').replace(/[\s()-]/g, '')
+          const phone = body.phone ? normalizeIndianPhone(body.phone) : ''
           if (phone && !phoneIsValid(phone)) return json(res, 400, { error: 'Enter a valid Indian phone number or leave it blank.' })
           if (body.amount != null && body.amount !== '' && Number(body.amount) !== event.fee) return json(res, 400, { error: `The offline receipt must match the event fee of ₹${event.fee}.` })
           const now = isoNow()
@@ -1042,7 +1091,7 @@ export function tournamentApi(root) {
           const body = await readBody(20_000)
           const now = isoNow()
           if (importedAction[2] === 'confirm') {
-            database().prepare("UPDATE imported_players SET status='confirmed',public_show_fide=?,public_show_club=? WHERE id=?").run(body.showFideId?1:0,body.showClub?1:0,id)
+            database().prepare("UPDATE imported_players SET status='confirmed',public_show_fide=?,public_show_club=?,public_show_sex=? WHERE id=?").run(body.showFideId?1:0,body.showClub?1:0,body.showSex?1:0,id)
             audit(database(),actor,'imported-player-confirmed','imported-player',id,'Roster approval',{status:row.status},{status:'confirmed'})
           } else if (importedAction[2] === 'ignore') {
             database().prepare("UPDATE imported_players SET status='ignored' WHERE id=?").run(id)

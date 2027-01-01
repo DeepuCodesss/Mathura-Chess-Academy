@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { CopyControl } from './CopyControl'
+import { TournamentPlayers } from './TournamentPlayers'
 import type { Tournament } from './academy'
 
 const wrap = 'mx-auto w-full max-w-[calc(1280px+11vw)] px-5 md:px-[5.5vw]'
@@ -48,25 +50,28 @@ function useRefresh(slug: string) {
       try {
         const bundle = await fetchEventBundle(slug)
         if (alive) { setEvent(bundle.event); setPlayers(bundle.players); setPlayersReady(true); setError('') }
-      } catch (e) { if (alive) { setError((e as Error).message); void loadPlayers() } }
+      } catch (e) { if (alive) { setError((e as Error).message); setPlayersReady(true) } }
     }
     const loadPlayers = async () => {
       try {
-        const body = await api(`/api/events/${encodeURIComponent(slug)}/players`)
-        if (alive) { const next = body.players || []; const previous = eventBundleCache.get(slug); if (previous) eventBundleCache.set(slug, { ...previous, players: next }); setPlayers(current => JSON.stringify(current) === JSON.stringify(next) ? current : next); setPlayersReady(true) }
+        const bundle = await fetchEventBundle(slug)
+        if (alive) { setEvent(bundle.event); setPlayers(current => JSON.stringify(current) === JSON.stringify(bundle.players) ? current : bundle.players); setPlayersReady(true); setError('') }
       } catch { /* Keep the last published roster visible during a temporary network issue. */ }
     }
     void loadEvent()
-    const timer = window.setInterval(loadPlayers, 10000)
+    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void loadPlayers() }, 45000)
     return () => { alive = false; window.clearInterval(timer) }
   }, [slug])
-  return { event, players, playersReady, error, refresh: () => { void api(`/api/events/${encodeURIComponent(slug)}/players`).then(body => { const next = body.players || []; const previous = eventBundleCache.get(slug); if (previous) eventBundleCache.set(slug, { ...previous, players: next }); setPlayers(next); setPlayersReady(true) }).catch(() => {}) } }
+  return { event, players, playersReady, error, refresh: () => { void fetchEventBundle(slug).then(bundle => { setEvent(bundle.event); setPlayers(bundle.players); setPlayersReady(true) }).catch(() => {}) } }
 }
 function Card({ event }: { event: Tournament }) {
-  return <article className="border-t border-rule py-6 md:grid md:grid-cols-[1fr_auto] md:items-center md:gap-6">
-    {event.bannerUrl && <a href={`/tournaments/${event.slug}`} aria-label={`Open ${event.name}`} onPointerEnter={() => prefetchEventBundle(event.slug)} onFocus={() => prefetchEventBundle(event.slug)} className="mb-4 block overflow-hidden rounded md:col-span-2"><img src={event.bannerUrl} alt={`${event.name} tournament banner`} loading="lazy" decoding="async" className="aspect-[16/7] w-full object-cover" /></a>}
-    <div><p className="text-sm font-bold uppercase tracking-wide text-terracotta">{status(event)}{event.confirmedCount ? ` · ${event.confirmedCount} confirmed` : ''}</p><h2 className="mt-1 font-display text-2xl font-bold"><a className="hover:underline" onPointerEnter={() => prefetchEventBundle(event.slug)} onFocus={() => prefetchEventBundle(event.slug)} href={`/tournaments/${event.slug}`}>{event.name}</a></h2><p className="mt-1 text-muted">{date(event.starts)}{event.venue ? ` · ${event.venue}` : ''}</p><p className="mt-2 max-w-3xl text-muted">{event.occasion}</p><div className="mt-3 flex flex-wrap gap-2">{event.categories.map(category => <span key={category.name} className="rounded-full border border-rule px-3 py-1 text-sm">{category.name}: {category.ages.join(', ')}</span>)}</div></div>
-    <div className="mt-4 flex flex-wrap items-center gap-3 md:mt-0 md:justify-end"><p className="font-display text-xl font-bold">{money(event.fee)} <span className="text-sm font-normal text-muted">per player</span></p><a className={button} href={`/tournaments/${event.slug}${event.registrationMode === 'native' ? '#registration' : ''}`}>{event.registrationMode === 'native' && event.registrationOpen ? 'Enter tournament' : 'Tournament details'}</a></div>
+  const href = `/tournaments/${event.slug}`
+  const actionHref = event.registrationMode === 'native' && event.registrationOpen ? `${href}#registration` : event.registrationMode === 'external' && event.registrationOpen ? event.registrationUrl : href
+  const actionLabel = event.registrationMode === 'native' && event.registrationOpen ? `Register for ${money(event.fee)}` : event.registrationMode === 'external' && event.registrationOpen ? 'Register on event site' : 'View tournament'
+  return <article className="min-w-0 border-t border-rule py-6 md:grid md:grid-cols-[1fr_auto] md:items-center md:gap-6">
+    {event.bannerUrl && <a href={href} aria-label={`Open ${event.name}`} onPointerDown={() => prefetchEventBundle(event.slug)} onPointerEnter={() => prefetchEventBundle(event.slug)} onFocus={() => prefetchEventBundle(event.slug)} className="mb-4 block min-w-0 overflow-hidden rounded md:col-span-2"><img src={event.bannerUrl} alt={`${event.name} tournament banner`} width="1200" height="525" loading="lazy" decoding="async" className="aspect-[16/7] w-full object-cover" /></a>}
+    <div className="min-w-0"><p className="text-sm font-bold uppercase tracking-wide text-terracotta">{status(event)}{event.listedCount ? ` · ${event.listedCount} players listed` : ''}</p><h2 className="mt-1 font-display text-2xl font-bold"><a className="hover:underline" onPointerDown={() => prefetchEventBundle(event.slug)} onPointerEnter={() => prefetchEventBundle(event.slug)} onFocus={() => prefetchEventBundle(event.slug)} href={href}>{event.name}</a></h2><p className="mt-1 text-muted">{date(event.starts)}{[event.venue, event.details?.city].filter(Boolean).join(' · ') ? ` · ${[event.venue, event.details?.city].filter(Boolean).join(' · ')}` : ''}</p><p className="mt-2 max-w-3xl text-muted">{event.occasion}</p><div className="mt-3 flex flex-wrap gap-2">{event.categories.map(category => <span key={category.name} className="rounded-full border border-rule px-3 py-1 text-sm">{category.name}: {category.ages.join(', ')}</span>)}</div></div>
+    <div className="mt-4 flex min-w-0 flex-wrap items-center gap-3 md:mt-0 md:justify-end"><p className="font-display text-xl font-bold">{money(event.fee)} <span className="text-sm font-normal text-muted">per player</span></p><a className={button} href={actionHref || href} target={event.registrationMode === 'external' && event.registrationOpen ? '_blank' : undefined} rel={event.registrationMode === 'external' && event.registrationOpen ? 'noreferrer' : undefined}>{actionLabel}</a></div>
   </article>
 }
 export function TournamentIndex({ events }: { events: Tournament[] }) {
@@ -87,11 +92,11 @@ export function TournamentIndex({ events }: { events: Tournament[] }) {
     {featured && filter !== 'past' && filter !== 'ongoing' && <section className="mt-6 rounded bg-night p-5 text-paper md:p-8">
       {featured.bannerUrl && <img src={featured.bannerUrl} alt={`${featured.name} tournament banner`} loading="eager" fetchPriority="high" decoding="async" className="mb-5 aspect-[16/7] max-h-80 w-full rounded object-cover" />}
       <p className="text-sm font-bold uppercase tracking-wide text-gold">Next tournament</p>
-      <h2 className="mt-2 font-display text-3xl font-bold md:text-4xl"><a className="hover:underline" onPointerEnter={() => prefetchEventBundle(featured.slug)} onFocus={() => prefetchEventBundle(featured.slug)} href={`/tournaments/${featured.slug}`}>{featured.name}</a></h2>
-      <p className="mt-2 text-mist">{date(featured.starts)}{featured.venue ? ` ? ${featured.venue}` : ''}</p>
-      <p className="mt-3 text-mist">{featured.categories.map(category => `${category.name}: ${category.ages.join(', ')}`).join(' ? ')}{featured.details?.timeControl ? ` ? ${featured.details.timeControl}` : ''}</p>
-      <p className="mt-3 font-semibold">{money(featured.fee)} per player{featured.confirmedCount ? ` ? ${featured.confirmedCount} confirmed` : ''}</p>
-      <a href={`/tournaments/${featured.slug}${featured.registrationMode === 'native' ? '#registration' : ''}`} className={`${button} mt-5`}>{featured.registrationOpen ? `Register ? ${money(featured.fee)}` : 'View tournament details'}</a>
+      <h2 className="mt-2 font-display text-3xl font-bold md:text-4xl"><a className="hover:underline" onPointerDown={() => prefetchEventBundle(featured.slug)} onPointerEnter={() => prefetchEventBundle(featured.slug)} onFocus={() => prefetchEventBundle(featured.slug)} href={`/tournaments/${featured.slug}`}>{featured.name}</a></h2>
+      <p className="mt-2 text-mist">{date(featured.starts)}{[featured.venue, featured.details?.city].filter(Boolean).length ? ` · ${[featured.venue, featured.details?.city].filter(Boolean).join(' · ')}` : ''}</p>
+      <p className="mt-3 text-mist">{featured.categories.map(category => `${category.name}: ${category.ages.join(', ')}`).join(' · ')}{featured.details?.timeControl ? ` · ${featured.details.timeControl}` : ''}</p>
+      <p className="mt-3 font-semibold">{money(featured.fee)} per player{featured.listedCount ? ` · ${featured.listedCount} players listed` : ''}</p>
+      <a href={`/tournaments/${featured.slug}${featured.registrationMode === 'native' && featured.registrationOpen ? '#registration' : ''}`} className={`${button} mt-5`}>{featured.registrationOpen ? `Register for ${money(featured.fee)}` : 'View tournament details'}</a>
     </section>}
     <div className="mt-5">{remaining.length ? remaining.map(event => <Card key={event.slug} event={event} />) : !featured || filter === 'past' || filter === 'ongoing' ? <p className="border-t border-rule py-8 text-muted">No tournaments in this view yet. Please check back for the next Mathura event.</p> : null}</div>
     <div className="mt-10 rounded bg-night p-6 text-paper md:p-8"><h2 className="font-display text-2xl font-bold">New to tournament chess?</h2><p className="mt-2 max-w-2xl text-mist">Check the age categories and reporting time before entering. If you are unsure which section fits, contact the organiser listed on the event page.</p></div>
@@ -118,7 +123,7 @@ function ageGroupFor(age: number, categories: Tournament['categories']) {
   return null
 }
 function Registration({ event, refresh }: { event: Tournament; refresh: () => void }) {
-  const [form, setForm] = useState({ playerName: '', dateOfBirth: '', age: '', categoryName: '', ageGroup: '', phone: '', fideId: '', aicfId: '', address: '', sex: '', guardianApproved: false, publicOptIn: true, publicName: '', publicShowFide: false, publicShowClub: false })
+  const [form, setForm] = useState({ playerName: '', dateOfBirth: '', age: '', categoryName: '', ageGroup: '', phone: '', fideId: '', aicfId: '', address: '', sex: '', guardianApproved: false, publicOptIn: false, publicName: '', publicShowFide: false, publicShowClub: false })
   const [entry, setEntry] = useState<any>(null)
   const [utr, setUtr] = useState('')
   const [proof, setProof] = useState<File | null>(null)
@@ -126,6 +131,7 @@ function Registration({ event, refresh }: { event: Tournament; refresh: () => vo
   const [busy, setBusy] = useState(false)
   const [step, setStep] = useState<'details' | 'review'>('details')
   const [paymentSubmitted, setPaymentSubmitted] = useState(false)
+  const [fieldError, setFieldError] = useState('')
   const minor = form.age !== '' && Number(form.age) < 18
   const cutoff = event.eligibilityCutoff || event.starts
   const cutoffDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(cutoff))
@@ -148,7 +154,13 @@ function Registration({ event, refresh }: { event: Tournament; refresh: () => vo
   }
   function submit(e: React.FormEvent) {
     e.preventDefault()
-    if (step === 'details') { setStep('review'); return }
+    if (step === 'details') {
+      if (!form.dateOfBirth) { setFieldError('Enter a date of birth to calculate the age group.'); return }
+      if (form.age === '') { setFieldError(`Enter a valid date of birth on or before ${date(cutoff)}.`); return }
+      if (!/^\+?91[6-9]\d{9}$/.test(form.phone.replace(/[\s()-]/g, '')) && !/^(?:0)?[6-9]\d{9}$/.test(form.phone.replace(/\D/g, ''))) { setFieldError('Enter a 10-digit Indian mobile number, with or without +91.'); return }
+      if (!form.ageGroup) { setFieldError('This age does not match a configured tournament age group. Please contact the organiser.'); return }
+      setFieldError(''); setStep('review'); return
+    }
     void createEntry()
   }
   async function payment(e: React.FormEvent) {
@@ -207,13 +219,13 @@ function Registration({ event, refresh }: { event: Tournament; refresh: () => vo
     {message && <p role="alert" className="mt-3 font-semibold text-terracotta">{message}</p>}
   </section>
 
-  return <form id="registration" onSubmit={submit} className="rounded border border-rule bg-white p-5 md:p-7">
-    <h2 className="font-display text-2xl font-bold">Enter this tournament</h2>
-    <p className="mt-1 text-muted">{money(event.fee)} entry fee{event.capacity != null ? ` ? ${event.spotsRemaining} places remaining` : ''}. DOB, mobile, and address stay private to the organiser.</p>
+  return <form id="registration" onSubmit={submit} className="scroll-mt-24 rounded border border-rule bg-white p-5 md:p-7">
+    <h2 id="registration-heading" tabIndex={-1} className="font-display text-2xl font-bold">Enter this tournament</h2>
+    <p className="mt-1 text-muted">{money(event.fee)} entry fee{event.capacity != null ? ` · ${event.spotsRemaining} places remaining` : ''}. Date of birth, mobile, address and payment details stay private to the organiser.</p>
     <div className="mt-5 grid gap-4 sm:grid-cols-2">
       <label className="text-sm font-bold">Player name<input required minLength={2} className={input} value={form.playerName} onChange={e => setForm(current => ({ ...current, playerName: e.target.value }))} /></label>
-      <label className="text-sm font-bold">Date of birth<input required type="date" min="1900-01-01" max={cutoffDate} className={input} value={form.dateOfBirth} onChange={e => { const dateOfBirth = e.target.value; const age = ageAtCutoff(dateOfBirth, cutoff); const match = age === '' ? null : ageGroupFor(age, event.categories); setForm(current => ({ ...current, dateOfBirth, age: age === '' ? '' : String(age), categoryName: match?.categoryName || '', ageGroup: match?.ageGroup || '', guardianApproved: age !== '' && age < 18 ? current.guardianApproved : false })) }} /></label>
-      <label className="text-sm font-bold">Age at tournament date<input readOnly className={`${input} read-only:bg-surface`} value={form.age || 'Enter date of birth'} /></label>
+      <label className="text-sm font-bold">Date of birth<input required aria-describedby="dob-help" type="date" min="1900-01-01" max={cutoffDate} className={input} value={form.dateOfBirth} onChange={e => { const dateOfBirth = e.target.value; const age = ageAtCutoff(dateOfBirth, cutoff); const match = age === '' ? null : ageGroupFor(age, event.categories); setFieldError(''); setForm(current => ({ ...current, dateOfBirth, age: age === '' ? '' : String(age), categoryName: match?.categoryName || '', ageGroup: match?.ageGroup || '', guardianApproved: age !== '' && age < 18 ? current.guardianApproved : false })) }} /><span id="dob-help" className="mt-1 block text-xs font-normal text-muted">Age is calculated on {date(cutoff)} (the event age cutoff).</span></label>
+      <label className="text-sm font-bold">Age at eligibility cutoff<input readOnly className={`${input} read-only:bg-surface`} value={form.age || 'Enter date of birth'} /></label>
       <label className="text-sm font-bold">Automatically selected category and age group<input readOnly required className={`${input} read-only:bg-surface`} value={form.ageGroup ? `${form.categoryName} · ${form.ageGroup}` : form.dateOfBirth ? 'No configured age group matches this age' : 'Enter date of birth first'} /></label>
       <label className="text-sm font-bold">Parent or guardian mobile for a minor; player mobile for an adult<input required type="tel" autoComplete="tel" className={input} value={form.phone} onChange={e => setForm(current => ({ ...current, phone: e.target.value }))} /></label>
       <label className="text-sm font-bold">FIDE ID (optional)<input className={input} value={form.fideId} onChange={e => setForm(current => ({ ...current, fideId: e.target.value }))} /></label>
@@ -221,27 +233,34 @@ function Registration({ event, refresh }: { event: Tournament; refresh: () => vo
       <label className="text-sm font-bold">Sex (optional)<select className={input} value={form.sex} onChange={e => setForm(current => ({ ...current, sex: e.target.value }))}><option value="">Choose if you want</option><option value="male">Male</option><option value="female">Female</option><option value="prefer not to say">Prefer not to say</option></select></label>
       <label className="text-sm font-bold sm:col-span-2">Address (private)<textarea className={input} rows={2} value={form.address} onChange={e => setForm(current => ({ ...current, address: e.target.value }))} /></label>
     </div>
-    {form.age !== '' && !form.ageGroup && <p role="status" className="mt-3 text-sm font-semibold text-terracotta">This age does not match an age group configured for this tournament. Please contact the organiser.</p>}
-    {minor && <label className="mt-4 flex gap-3 text-sm"><input required type="checkbox" checked={form.guardianApproved} onChange={e => setForm(current => ({ ...current, guardianApproved: e.target.checked }))} />Parent or guardian approves this entry.</label>}
-    <fieldset className="mt-5 border-t border-rule pt-4"><legend className="font-bold">Public player list</legend><label className="mt-3 flex gap-3 text-sm"><input type="checkbox" checked={form.publicOptIn} onChange={e => setForm({ ...form, publicOptIn: e.target.checked })} />Show the player's chosen name, sex, and provided FIDE or AICF ID publicly after payment is confirmed.</label>{form.publicOptIn && <label className="mt-3 block text-sm font-bold">Public display name<input required minLength={2} className={input} value={form.publicName || form.playerName} onChange={e => setForm({ ...form, publicName: e.target.value })} /></label>}</fieldset>
-    <label className="mt-5 flex gap-3 text-sm"><input required type="checkbox" />I confirm these details are accurate and agree to the event rules.</label>
-    <button className={`${button} mt-5`} disabled={busy || !event.registrationOpen}>{busy ? 'Submitting?' : 'Review entry'}</button>
+    {fieldError && <p role="alert" className="mt-3 text-sm font-semibold text-terracotta">{fieldError}</p>}
+    {minor && <label className="mt-4 flex min-h-11 cursor-pointer items-start gap-3 py-2 text-sm"><input required type="checkbox" checked={form.guardianApproved} onChange={e => setForm(current => ({ ...current, guardianApproved: e.target.checked }))} />Parent or guardian approves this entry.</label>}
+    <fieldset className="mt-5 border-t border-rule pt-4"><legend className="font-bold">Public player list (optional)</legend><p className="mt-2 text-sm text-muted">If you opt in, your chosen name, age group, and any FIDE ID, AICF ID or sex you provide will appear publicly after the organiser confirms your payment. Phone, date of birth, address and payment details remain private.</p><label className="mt-3 flex min-h-11 cursor-pointer items-start gap-3 py-2 text-sm"><input type="checkbox" checked={form.publicOptIn} onChange={e => setForm(current => ({ ...current, publicOptIn: e.target.checked, publicName: e.target.checked ? current.publicName : '' }))} />I agree to show the player details listed above.</label>{form.publicOptIn && <label className="mt-2 block text-sm font-bold">Public display name<input required minLength={2} className={input} value={form.publicName || form.playerName} onChange={e => setForm(current => ({ ...current, publicName: e.target.value }))} /></label>}</fieldset>
+    <label className="mt-5 flex min-h-11 cursor-pointer items-start gap-3 py-2 text-sm"><input required type="checkbox" />I confirm these details are accurate and agree to the event rules.{event.brochureUrl && <a className="ml-1 font-semibold underline" href={event.brochureUrl} target="_blank" rel="noreferrer">Read the brochure</a>}</label>
+    <button className={`${button} mt-5`} disabled={busy || !event.registrationOpen}>{busy ? 'Submitting…' : 'Review entry'}</button>
     {message && <p role="alert" className="mt-3 font-semibold text-terracotta">{message}</p>}
   </form>
 }
-function EventDetail({ event, players, playersReady, refresh }: { event: Tournament; players: Player[]; playersReady: boolean; refresh: () => void }) {
+function EventDetail({ event, players, playersReady, refresh, error }: { event: Tournament; players: Player[]; playersReady: boolean; refresh: () => void; error: string }) {
   const [tab, setTab] = useState<'players' | 'results'>('players')
-  const registerHref = event.registrationMode === 'native' && event.registrationOpen
+  const full = event.capacity != null && event.spotsRemaining === 0
+  const registerHref = event.registrationMode === 'native' && event.registrationOpen && !full
     ? '#registration'
     : event.registrationMode === 'external' && event.registrationOpen
       ? event.registrationUrl
       : event.registrationMode === 'enquiry' && event.contact
         ? '#organiser-contact'
         : ''
-  const registerLabel = event.registrationMode === 'enquiry' ? 'Ask organiser' : 'Register'
+  const registerLabel = event.registrationMode === 'enquiry' ? 'Ask organiser' : event.registrationMode === 'external' ? 'Register on event site' : 'Register'
+  const listedCount = Math.max(event.listedCount || 0, players.length)
+  const locationParts = [event.venue, event.details?.city].filter(Boolean)
+  const reporting = new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }).format(new Date(event.starts))
+  const primaryAction = registerHref
+    ? <a href={registerHref} target={event.registrationMode === 'external' ? '_blank' : undefined} rel={event.registrationMode === 'external' ? 'noreferrer' : undefined} className={button}>{registerLabel}{event.registrationMode !== 'enquiry' ? ` for ${money(event.fee)}` : ''}</a>
+    : <span aria-disabled="true" className="inline-flex min-h-11 items-center justify-center rounded bg-paper/10 px-4 text-sm font-semibold text-mist">{full ? 'Entries full' : event.phase === 'cancelled' ? 'Event cancelled' : event.phase === 'past' ? 'Event completed' : 'Registration closed'}</span>
 
   return <div className={`${wrap} py-8 md:py-12`}>
-    <a href="/tournaments" className="text-sm font-semibold underline">Back to tournaments</a>
+    <a href="/tournaments" className="inline-flex min-h-11 items-center rounded px-2 font-semibold underline underline-offset-4">Back to tournaments</a>
     <div className="mt-5 grid gap-8 lg:grid-cols-[minmax(0,1fr)_280px]">
       <aside className="order-last h-fit rounded border border-rule bg-night p-5 text-paper lg:sticky lg:top-5" aria-label="Tournament options">
         <h2 className="font-display text-lg font-bold">Tournament options</h2>
@@ -249,9 +268,7 @@ function EventDetail({ event, players, playersReady, refresh }: { event: Tournam
           {event.brochureUrl
             ? <a href={event.brochureUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center justify-center rounded border border-paper/40 px-4 font-semibold hover:bg-white/10">Brochure PDF</a>
             : <span aria-disabled="true" className="inline-flex min-h-11 items-center justify-center rounded border border-paper/20 px-4 text-sm text-mist">Brochure unavailable</span>}
-          {registerHref
-            ? <a href={registerHref} target={event.registrationMode === 'external' ? '_blank' : undefined} rel={event.registrationMode === 'external' ? 'noreferrer' : undefined} className={button}>{registerLabel}</a>
-            : <span aria-disabled="true" className="inline-flex min-h-11 items-center justify-center rounded bg-paper/10 px-4 text-sm text-mist">Registration closed</span>}
+          {primaryAction}
         </div>
         <p className="mt-5 font-display text-3xl font-bold text-gold">{money(event.fee)}</p>
         <p className="mt-1 text-sm text-mist">Entry fee per player</p>
@@ -259,23 +276,27 @@ function EventDetail({ event, players, playersReady, refresh }: { event: Tournam
         {event.contact && <p className="mt-4 text-xs text-mist">Organiser contact: {event.contact}</p>}
       </aside>
 
-      <main className="order-first min-w-0">
-        <p className="text-sm font-bold uppercase tracking-wide text-terracotta">{status(event)}{event.confirmedCount ? ` ? ${event.confirmedCount} players` : ''}</p>
-        <h1 className="mt-2 font-display text-4xl font-bold tracking-tight md:text-6xl">{event.name}</h1>
-        {event.bannerUrl && <img src={event.bannerUrl} alt={`${event.name} banner`} loading="eager" fetchPriority="high" decoding="async" className="mt-5 aspect-[16/7] max-h-[26rem] w-full rounded border border-rule object-cover" />}
-        <p className="mt-4 text-xl">{date(event.starts)}</p>
-        <p className="mt-2 text-muted">{event.venue}{event.details?.city ? ` ? ${event.details.city}` : ''}{event.directionsUrl && <> ? <a className="font-semibold underline" href={event.directionsUrl} target="_blank" rel="noreferrer">Directions</a></>}</p>
+      <section aria-labelledby="tournament-title" className="order-first min-w-0">
+        <p className="text-sm font-bold uppercase tracking-wide text-terracotta">{full ? 'Entries full' : status(event)}{listedCount ? ` · ${listedCount} players listed` : ''}</p>
+        <h1 id="tournament-title" className="mt-2 max-w-[20ch] font-display text-4xl font-bold tracking-tight md:text-6xl">{event.name}</h1>
+        <p className="mt-3 text-xl">{date(event.starts)}</p>
+        <div className="mt-4 rounded border border-rule bg-white p-4 lg:hidden">
+          <dl className="grid grid-cols-2 gap-3 text-sm"><Info label="Reporting time">{reporting} IST</Info><Info label="Entry fee">{money(event.fee)} per player</Info>{locationParts.length > 0 && <Info label="Venue">{locationParts.join(', ')}</Info>}{event.registrationDeadline && <Info label="Entries close">{dt(event.registrationDeadline)}</Info>}</dl>
+          <div className="mt-4 flex flex-wrap items-center gap-3">{primaryAction}{event.brochureUrl && <a className="inline-flex min-h-11 items-center px-2 font-semibold underline" href={event.brochureUrl} target="_blank" rel="noreferrer">Brochure</a>}{event.directionsUrl && <a className="inline-flex min-h-11 items-center px-2 font-semibold underline" href={event.directionsUrl} target="_blank" rel="noreferrer">Directions</a>}</div>
+        </div>
+        {event.bannerUrl && <img src={event.bannerUrl} alt={`${event.name} banner`} width="1200" height="525" loading="eager" fetchPriority="high" decoding="async" className="mt-4 aspect-[16/7] max-h-[15rem] w-full rounded border border-rule object-cover object-center sm:max-h-[22rem] lg:mt-5 lg:max-h-[26rem]" />}
+        {locationParts.length > 0 && <p className="mt-4 text-muted">{locationParts.join(' · ')}{event.directionsUrl && <> · <a className="font-semibold underline underline-offset-4" href={event.directionsUrl} target="_blank" rel="noreferrer">Directions</a></>}</p>}
         {event.occasion && <p className="mt-5 max-w-3xl leading-relaxed text-muted">{event.occasion}</p>}
-        <div className="mt-7 grid gap-4 border-y border-rule py-5 sm:grid-cols-2">
-          <Info label="Reporting time">{new Intl.DateTimeFormat('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' }).format(new Date(event.starts))} IST</Info>
+        <dl className="mt-6 grid grid-cols-2 gap-4 border-y border-rule py-5 sm:grid-cols-2">
+          <Info label="Reporting time">{reporting} IST</Info>
           {event.details?.firstRoundAt && <Info label="First round">{dt(event.details.firstRoundAt)}</Info>}
           {event.registrationDeadline && <Info label="Registration deadline">{dt(event.registrationDeadline)}</Info>}
           {event.details?.format && <Info label="Format">{event.details.format}</Info>}
           {event.details?.rounds && <Info label="Rounds">{event.details.rounds}</Info>}
           {event.details?.timeControl && <Info label="Time control">{event.details.timeControl}</Info>}
           {event.eligibilityCutoff && <Info label="Age eligibility date">{date(event.eligibilityCutoff)}</Info>}
-        </div>
-        <button type="button" className="mt-4 font-semibold underline" onClick={() => navigator.clipboard?.writeText(location.href)}>Copy event link</button>
+        </dl>
+        <div className="mt-3"><CopyControl value={`${location.origin}/tournaments/${event.slug}`} label="Copy event link" kind="Event link" /></div>
         <section className="mt-7">
           <h2 className="font-display text-2xl font-bold">Categories</h2>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -284,22 +305,22 @@ function EventDetail({ event, players, playersReady, refresh }: { event: Tournam
         </section>
         {event.details?.eligibilityRules && <TextSection title="Eligibility">{event.details.eligibilityRules}</TextSection>}
         {event.details?.prizes && <TextSection title="Prizes">{event.details.prizes}</TextSection>}
-        {event.details?.rules && <TextSection title="Rules and event information">{event.details.rules}</TextSection>}
+        {event.details?.rules && <TextSection id="tournament-rules" title="Rules and event information">{event.details.rules}</TextSection>}
         {event.registrationMode === 'enquiry' && event.contact && <section id="organiser-contact" className="mt-7 scroll-mt-6 rounded border border-rule bg-white p-5"><h2 className="font-display text-xl font-bold">Ask the organiser</h2><p className="mt-2 text-muted">Contact the organiser for information about this tournament.</p><p className="mt-3 font-semibold">{event.contact}</p></section>}
         <div className="mt-10 border-t border-rule pt-5">
           <div className="flex gap-2">
-            <button className={`min-h-11 px-4 font-bold ${tab === 'players' ? 'border-b-2 border-evergreen' : ''}`} onClick={() => setTab('players')}>Players ({players.length})</button>
-            <button className={`min-h-11 px-4 font-bold ${tab === 'results' ? 'border-b-2 border-evergreen' : ''}`} onClick={() => setTab('results')}>Results</button>
+            <button aria-pressed={tab === 'players'} className={`min-h-11 px-4 font-bold ${tab === 'players' ? 'border-b-2 border-evergreen' : ''}`} onClick={() => setTab('players')}>Players listed ({listedCount})</button>
+            <button aria-pressed={tab === 'results'} className={`min-h-11 px-4 font-bold ${tab === 'results' ? 'border-b-2 border-evergreen' : ''}`} onClick={() => setTab('results')}>Results</button>
           </div>
-          {tab === 'players' ? <Players players={players} loading={!playersReady} /> : <Results event={event} />}
+          {tab === 'players' ? <TournamentPlayers players={players} loading={!playersReady} error={error} /> : <Results event={event} />}
         </div>
-        {event.registrationMode === 'native' && event.registrationOpen && <div className="mt-10" id="registration"><Registration event={event} refresh={refresh} /></div>}
-      </main>
+        {event.registrationMode === 'native' && event.registrationOpen && !full && <div className="mt-8" id="registration"><Registration event={event} refresh={refresh} /></div>}
+      </section>
     </div>
   </div>
 }
-function Info({label,children}:{label:string;children:React.ReactNode}){return <div><dt className="text-xs font-bold uppercase tracking-wide text-terracotta">{label}</dt><dd className="mt-1">{children}</dd></div>}
-function TextSection({title,children}:{title:string;children:string}){return <section className="mt-6"><h2 className="font-display text-xl font-bold">{title}</h2><p className="mt-2 whitespace-pre-line leading-relaxed text-muted">{children}</p></section>}
+function Info({label,children}:{label:string;children:React.ReactNode}){return <div className="min-w-0"><dt className="text-xs font-bold uppercase tracking-wide text-terracotta">{label}</dt><dd className="mt-1 break-words">{children}</dd></div>}
+function TextSection({id,title,children}:{id?:string;title:string;children:string}){return <section id={id} className="mt-6 scroll-mt-24"><h2 className="font-display text-xl font-bold">{title}</h2><p className="mt-2 whitespace-pre-line leading-relaxed text-muted">{children}</p></section>}
 function ratingText(player:Player){if(player.rating!=null){const kind=player.ratingKind==='standard'||player.ratingKind==='classical'?'Standard · source-reported':player.ratingKind==='rapid'?'Rapid · source-reported':player.ratingKind==='blitz'?'Blitz · source-reported':player.ratingKind==='online-unknown'?'Online · Chess.com':player.ratingKind||'Source-reported';return `${player.rating} · ${kind}`}const values=[['Standard',player.ratings?.standard],['Rapid',player.ratings?.rapid],['Blitz',player.ratings?.blitz]].filter(([,value])=>value!=null).map(([label,value])=>`${value} ${label}`);return values.length?`${values.join(' · ')}${player.ratings?.source?` · ${player.ratings.source}`:''}`:'Unrated / unknown'}
 function Players({ players, loading }: { players: Player[]; loading: boolean }) {
   const [search, setSearch] = useState('')
@@ -316,8 +337,20 @@ function Results({event}:{event:Tournament}){const [group,setGroup]=useState('')
 function TableResults({rows}:{rows:any[]}){return <div className="mt-2 overflow-x-auto"><table className="w-full border-collapse text-left text-sm"><thead><tr className="border-b border-rule text-muted"><th className="py-2 pr-3">Rank</th><th className="py-2 pr-3">Player</th><th className="py-2">Points</th></tr></thead><tbody>{rows.map((row,i)=><tr key={`${row.name}-${i}`} className="border-b border-rule"><td className="py-2 pr-3">{row.rank||'—'}</td><td className="py-2 pr-3">{row.name}{row.fideId?` · FIDE ${row.fideId}`:''}</td><td>{row.points??'—'}</td></tr>)}</tbody></table></div>}
 export function TournamentRoute({ slug, events }: { slug: string; events: Tournament[] }) {
   const {event: live,players,playersReady,error,refresh }=useRefresh(slug); const event=live||events.find(item=>item.slug===slug)
-  useEffect(()=>{if(location.hash==='#registration')requestAnimationFrame(()=>document.getElementById('registration')?.scrollIntoView({behavior:'smooth',block:'start'}))},[slug,event?.registrationMode])
-  return event?<EventDetail event={event} players={players} playersReady={playersReady} refresh={refresh}/>:<div className={`${wrap} py-16`}><h1 className="font-display text-3xl font-bold">Tournament unavailable</h1><p className="mt-2 text-muted">{error||'This event is not published.'}</p><a className="mt-4 inline-block font-bold underline" href="/tournaments">See all tournaments</a></div>
+  const handledRegistrationJump = useRef('')
+  useEffect(() => {
+    const target = `${slug}#registration`
+    if (location.hash !== '#registration' || !event?.registrationOpen || event.registrationMode !== 'native' || handledRegistrationJump.current === target) return
+    handledRegistrationJump.current = target
+    const frame = requestAnimationFrame(() => {
+      const section = document.getElementById('registration')
+      if (!section) return
+      section.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' })
+      document.getElementById('registration-heading')?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [slug, event?.registrationMode, event?.registrationOpen])
+  return event?<EventDetail event={event} players={players} playersReady={playersReady} refresh={refresh} error={error}/>:<div className={`${wrap} py-16`}><h1 className="font-display text-3xl font-bold">Tournament unavailable</h1><p className="mt-2 text-muted">{error||'This event is not published.'}</p><a className="mt-4 inline-block font-bold underline" href="/tournaments">See all tournaments</a></div>
 }
 export function RegistrationStatus({ token }: { token: string }) {
   const [data, setData] = useState<any>(null)
@@ -334,9 +367,9 @@ export function RegistrationStatus({ token }: { token: string }) {
   return <div className={`${wrap} py-12`}><p className="text-sm font-bold uppercase text-terracotta">Private entry status</p><h1 className="mt-2 font-display text-4xl font-bold">Your tournament entry</h1>
     {data ? <div className="mt-6 max-w-xl rounded border border-rule p-5">
       <p>Reference <strong>{data.reference}</strong></p><p className="mt-2">Status: <strong>{data.statusLabel}</strong></p><p className="mt-2">{data.message || 'The organiser will update this private status after reviewing your entry.'}</p>{data.event && <p className="mt-3 text-muted">{data.event.name}</p>}
-      {data.registration && <dl className="mt-5 grid grid-cols-2 gap-3 border-t border-rule pt-4 text-sm"><dt>Player</dt><dd>{data.registration.playerName}</dd><dt>Date of birth</dt><dd>{data.registration.dateOfBirth || '?'}</dd><dt>Age group</dt><dd>{data.registration.ageGroup}</dd><dt>Mobile</dt><dd>{data.registration.phone}</dd><dt>FIDE ID</dt><dd>{data.registration.fideId || '?'}</dd><dt>AICF ID</dt><dd>{data.registration.aicfId || '?'}</dd><dt>Sex</dt><dd>{data.registration.sex || '?'}</dd><dt>Address</dt><dd>{data.registration.address || '?'}</dd></dl>}
-      {data.status === 'correction-requested' && <form onSubmit={send} className="mt-5 border-t border-rule pt-4"><label className="text-sm font-bold">Corrected UPI transaction reference<input className={input} value={utr} onChange={e => setUtr(e.target.value)} required maxLength={50} /></label><button className={`${button} mt-3`} disabled={busy}>{busy ? 'Submitting?' : 'Send corrected reference'}</button></form>}
-    </div> : <p role="status" className="mt-5 text-muted">{error || 'Loading private status?'}</p>}
+      {data.registration && <dl className="mt-5 grid grid-cols-2 gap-3 border-t border-rule pt-4 text-sm"><dt>Player</dt><dd>{data.registration.playerName}</dd><dt>Date of birth</dt><dd>{data.registration.dateOfBirth || '—'}</dd><dt>Age group</dt><dd>{data.registration.ageGroup}</dd><dt>Mobile</dt><dd>{data.registration.phone}</dd><dt>FIDE ID</dt><dd>{data.registration.fideId || '—'}</dd><dt>AICF ID</dt><dd>{data.registration.aicfId || '—'}</dd><dt>Sex</dt><dd>{data.registration.sex || '—'}</dd><dt>Address</dt><dd>{data.registration.address || '—'}</dd></dl>}
+      {data.status === 'correction-requested' && <form onSubmit={send} className="mt-5 border-t border-rule pt-4"><label className="text-sm font-bold">Corrected UPI transaction reference<input className={input} value={utr} onChange={e => setUtr(e.target.value)} required maxLength={50} /></label><button className={`${button} mt-3`} disabled={busy}>{busy ? 'Submitting…' : 'Send corrected reference'}</button></form>}
+    </div> : <p role="status" className="mt-5 text-muted">{error || 'Loading private status…'}</p>}
     {error && data && <p role="alert" className="mt-3 font-semibold text-terracotta">{error}</p>}<p className="mt-5 text-xs text-muted">Anyone with this private link can view its entry status. Do not share it publicly.</p>
   </div>
 }

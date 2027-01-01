@@ -34,6 +34,23 @@ test('Chess-Results parser handles reordered headings, missing ratings, groups, 
   assert.match(result.brochureSuggestion, /fixture-brochure\.pdf$/)
 })
 
+test('Chess-Results repeated headers and duplicate identifiers are skipped, with age type kept separate from section', () => {
+  const html = `<!doctype html><html><head><title>Fixture Rapid</title></head><body><p>Swiss-System Number of rounds5 Time control 15+5</p><table>
+    <tr><th>Rank</th><th>Name</th><th>FideID</th><th>Rtg</th><th>Typ</th><th>Sex</th><th>Club</th><th>Points</th></tr>
+    <tr><td>1</td><td>Unicode Player</td><td>12345678</td><td>1450</td><td>U11</td><td>F</td><td>Mathura Club</td><td>4.5</td></tr>
+    <tr><td>Rank</td><td>Name</td><td>FideID</td><td>Rtg</td><td>Typ</td><td>Sex</td><td>Club</td><td>Points</td></tr>
+    <tr><td>2</td><td>Unicode Player</td><td>12345678</td><td>1450</td><td>U11</td><td>F</td><td>Mathura Club</td><td>4.5</td></tr>
+  </table></body></html>`
+  const result = extractChessResults(html, 'https://s1.chess-results.com/tnr1234567.aspx?lan=1', 'Category B')
+  assert.equal(result.found.rounds, 5)
+  assert.equal(result.found.timeControl, '15+5')
+  assert.equal(result.roster.length, 1)
+  assert.equal(result.roster[0].name, 'Unicode Player')
+  assert.equal(result.roster[0].category, 'U11')
+  assert.equal(result.roster[0].groupName, 'Category B')
+  assert.equal(result.roster[0].sex, 'female')
+})
+
 test('CSV and XLSX imports use the same editable column-mapping parser', () => {
   const csv = readFileSync('tests/fixtures/starting-list.csv')
   const csvResult = previewTabularImport(csv, 'starting-list.csv')

@@ -1,0 +1,2 @@
+ALTER TABLE imported_players ADD COLUMN sex TEXT NOT NULL DEFAULT '';
+ALTER TABLE imported_players ADD COLUMN public_show_sex INTEGER NOT NULL DEFAULT 0;
